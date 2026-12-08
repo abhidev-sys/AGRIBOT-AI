@@ -1,0 +1,10 @@
+flask
+flask-cors
+streamlit
+requests
+pandas
+opencv-python
+numpy
+pillow
+google-genai
+python-dotenv

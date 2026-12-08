@@ -1,0 +1,19 @@
+# Virtual Environment & Python Cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Environment Variables & Secrets
+.env
+
+# Runtime Uploads & Logs
+uploads/*.jpg
+uploads/*.jpeg
+uploads/*.png
+*.log
+
+# OS & Editor Files
+.vscode/
+.DS_Store
+Thumbs.db
