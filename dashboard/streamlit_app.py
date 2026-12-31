@@ -1,11 +1,13 @@
 import os
 import sys
+import json
 import time
 import html
 from urllib.parse import quote
 import requests
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
@@ -16,513 +18,432 @@ except Exception:
 BACKEND_URL = f"http://127.0.0.1:{BACKEND_PORT}"
 
 st.set_page_config(
-    page_title="TERRAGENESIS AI — Autonomous Bio-Rover & Local AI Studio",
-    page_icon="🧬",
+    page_title="TERRAGENESIS // VOLT-CARBON OS",
+    page_icon="⚡",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="expanded"
 )
 
 # =========================================================================
-# SESSION NAVIGATION & AUTH STATE
-# Pages: "landing" -> "login" -> "dashboard"
+# SESSION STATE (STRICT WORKSPACE ISOLATION)
 # =========================================================================
 if "active_page" not in st.session_state:
     st.session_state["active_page"] = "landing"
 if "authenticated" not in st.session_state:
     st.session_state["authenticated"] = False
 if "operator_name" not in st.session_state:
-    st.session_state["operator_name"] = "Field Operator"
+    st.session_state["operator_name"] = "Commander"
 if "operator_role" not in st.session_state:
-    st.session_state["operator_role"] = "Autonomous Rover Unit"
+    st.session_state["operator_role"] = "Field Unit"
+if "workspace_id" not in st.session_state:
+    st.session_state["workspace_id"] = "sensors"
+if "robot_auto_speak" not in st.session_state:
+    st.session_state["robot_auto_speak"] = False
+if "cam_live_open" not in st.session_state:
+    st.session_state["cam_live_open"] = False
+if "captured_leaf_bytes" not in st.session_state:
+    st.session_state["captured_leaf_bytes"] = None
+if "stream_nonce" not in st.session_state:
+    st.session_state["stream_nonce"] = 0
+
+IS_DASHBOARD = (st.session_state["active_page"] == "dashboard" and st.session_state["authenticated"])
+
+SIDEBAR_VISIBILITY_CSS = """
+[data-testid="collapsedControl"],
+[data-testid="stSidebarCollapsedControl"] {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    z-index: 999999 !important;
+    background: #141720 !important;
+    border: 1px solid rgba(204, 255, 0, 0.55) !important;
+    border-radius: 8px !important;
+}
+""" if IS_DASHBOARD else """
+section[data-testid="stSidebar"], [data-testid="collapsedControl"], [data-testid="stSidebarCollapsedControl"] {
+    display: none !important;
+}
+"""
 
 # =========================================================================
-# GLOBAL BIO-HELIX ARCHITECTURAL THEME & FULL MOTION ENGINE
+# VOLT-CARBON OS GLOBAL THEME (CLEAN, NON-LEAKING LAYOUT)
 # =========================================================================
-st.markdown("""
+st.markdown(f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap');
 
-:root {
---bg-carbon: #090b10;
---panel-bg: rgba(14, 18, 28, 0.84);
---panel-sub: rgba(10, 13, 21, 0.88);
---border-dim: rgba(255, 255, 255, 0.09);
---emerald: #22c55e;
---emerald-hi: #4ade80;
---amber: #f59e0b;
---amber-hi: #fbbf24;
---sky: #38bdf8;
---rose: #f43f5e;
---text-main: #f8fafc;
---text-sub: #cbd5e1;
---text-muted: #94a3b8;
-}
+:root {{
+    --bg-carbon: #0a0b0e;
+    --surface-panel: #12141b;
+    --surface-inner: #0d0f14;
+    --border-line: rgba(255, 255, 255, 0.09);
+    --volt: #ccff00;
+    --blaze: #ff4d00;
+    --chrome: #e4e4e7;
+    --ice: #f4f4f5;
+    --muted: #8b8f9c;
+    --crimson: #ff2e55;
+    --mint: #22c55e;
+}}
 
-.stApp {
-background-color: var(--bg-carbon);
-background-image:
-radial-gradient(ellipse 65% 48% at 12% 8%, rgba(34, 197, 94, 0.15) 0%, transparent 60%),
-radial-gradient(ellipse 55% 45% at 88% 12%, rgba(245, 158, 11, 0.12) 0%, transparent 60%),
-radial-gradient(ellipse 65% 50% at 50% 94%, rgba(56, 189, 248, 0.12) 0%, transparent 60%),
-radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-background-size: 100% 100%, 100% 100%, 100% 100%, 26px 26px;
-animation: dotMatrixShift 28s linear infinite;
-color: var(--text-main);
-font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-}
+{SIDEBAR_VISIBILITY_CSS}
 
-#MainMenu, footer, header { visibility: hidden; }
-.block-container {
-padding-top: 0.75rem !important;
-padding-bottom: 2.2rem !important;
-max-width: 1600px;
-}
+.stApp {{
+    background-color: var(--bg-carbon);
+    background-image:
+        radial-gradient(ellipse 55% 40% at 12% 5%, rgba(204, 255, 0, 0.08) 0%, transparent 60%),
+        radial-gradient(ellipse 50% 42% at 90% 10%, rgba(255, 77, 0, 0.09) 0%, transparent 60%),
+        repeating-linear-gradient(
+            -45deg,
+            rgba(255, 255, 255, 0.015) 0px,
+            rgba(255, 255, 255, 0.015) 1px,
+            transparent 1px,
+            transparent 22px
+        );
+    color: var(--ice);
+    font-family: 'Inter', -apple-system, sans-serif;
+}}
 
-@keyframes dotMatrixShift {
-0% { background-position: 0 0, 0 0, 0 0, 0 0; }
-100% { background-position: 0 0, 0 0, 0 0, 26px 26px; }
-}
-@keyframes cardEnter {
-0% { opacity: 0; transform: translateY(16px) scale(0.985); }
-100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes floatSlow {
-0%, 100% { transform: translateY(0px); }
-50% { transform: translateY(-7px); }
-}
-@keyframes statusPulse {
-0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.75); }
-50% { transform: scale(1.18); box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
-}
-@keyframes waveFlow {
-0% { stroke-dashoffset: 120; }
-100% { stroke-dashoffset: 0; }
-}
-@keyframes shimmerTrack {
-0% { background-position: 0% 50%; }
-100% { background-position: 200% 50%; }
-}
-@keyframes dangerPulse {
-0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.25); }
-50% { box-shadow: 0 0 22px 2px rgba(244, 63, 94, 0.55); }
-}
-@keyframes sonarSweep {
-0% { opacity: 0.75; transform: scale(0.82); }
-100% { opacity: 0; transform: scale(1.42); }
-}
-@keyframes wheelSpinFwd {
-0% { stroke-dashoffset: 16; }
-100% { stroke-dashoffset: 0; }
-}
-@keyframes wheelSpinRev {
-0% { stroke-dashoffset: 0; }
-100% { stroke-dashoffset: 16; }
-}
-@keyframes dnaNodeGlow {
-0%, 100% { opacity: 0.55; r: 4.2; }
-50% { opacity: 1; r: 6.2; }
-}
-@keyframes dnaRungPulse {
-0%, 100% { stroke-opacity: 0.28; }
-50% { stroke-opacity: 0.92; }
-}
-@keyframes dnaSpinIcon {
-0% { transform: rotate(0deg); }
-100% { transform: rotate(360deg); }
-}
+#MainMenu, footer {{ visibility: hidden; }}
+header[data-testid="stHeader"] {{ background: transparent !important; }}
+.block-container {{
+    padding-top: 1.0rem !important;
+    padding-bottom: 2.4rem !important;
+    max-width: 1480px;
+}}
 
-.wheel-fwd { stroke-dasharray: 4 4; animation: wheelSpinFwd 0.42s linear infinite; }
-.wheel-rev { stroke-dasharray: 4 4; animation: wheelSpinRev 0.42s linear infinite; }
-.sonar-ring { transform-origin: 160px 42px; animation: sonarSweep 2s ease-out infinite; }
-.wave-line { stroke-dasharray: 8 4; animation: waveFlow 3s linear infinite; }
-.dna-node-a { animation: dnaNodeGlow 2.2s ease-in-out infinite; }
-.dna-node-b { animation: dnaNodeGlow 2.2s ease-in-out 1.1s infinite; }
-.dna-rung { animation: dnaRungPulse 2.4s ease-in-out infinite; }
+/* --- Left Sidebar OS Navigation Dock --- */
+section[data-testid="stSidebar"] {{
+    background: linear-gradient(180deg, #0d0f15 0%, #090a0e 100%) !important;
+    border-right: 1px solid rgba(204, 255, 0, 0.16) !important;
+}}
+section[data-testid="stSidebar"] > div {{
+    padding-top: 1.1rem !important;
+}}
 
-/* --- Landing Page Styles --- */
-.nav-shell {
-background: rgba(13, 17, 27, 0.88);
-border: 1px solid rgba(255, 255, 255, 0.10);
-border-radius: 16px;
-padding: 11px 20px;
-margin-bottom: 16px;
-backdrop-filter: blur(18px);
-display: flex;
-justify-content: space-between;
-align-items: center;
-flex-wrap: wrap;
-gap: 12px;
-animation: cardEnter 0.4s ease-out;
-}
-.hero-box {
-background: linear-gradient(140deg, rgba(14, 19, 31, 0.94), rgba(18, 26, 42, 0.90));
-border: 1px solid rgba(74, 222, 128, 0.24);
-border-radius: 22px;
-padding: 32px 34px;
-margin-bottom: 16px;
-box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48), inset 0 0 36px rgba(34, 197, 94, 0.05);
-animation: cardEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.hero-eyebrow {
-display: inline-flex;
-align-items: center;
-gap: 8px;
-font-family: 'JetBrains Mono', monospace;
-font-size: 11px;
-font-weight: 700;
-color: #86efac;
-background: rgba(34, 197, 94, 0.12);
-border: 1px solid rgba(34, 197, 94, 0.38);
-padding: 5px 13px;
-border-radius: 999px;
-margin-bottom: 14px;
-}
-.hero-h1 {
-font-size: 36px;
-font-weight: 800;
-line-height: 1.16;
-letter-spacing: -0.7px;
-color: #ffffff;
-margin-bottom: 12px;
-}
-.hero-h1 span {
-background: linear-gradient(90deg, #4ade80, #fbbf24, #38bdf8);
-background-size: 200% auto;
-animation: shimmerTrack 6s linear infinite;
--webkit-background-clip: text;
--webkit-text-fill-color: transparent;
-}
-.hero-lead {
-font-size: 15px;
-line-height: 1.65;
-color: var(--text-sub);
-margin-bottom: 18px;
-}
-.hero-pills { display: flex; gap: 8px; flex-wrap: wrap; }
-.hero-chip {
-font-family: 'JetBrains Mono', monospace;
-font-size: 11px;
-font-weight: 600;
-padding: 5px 11px;
-border-radius: 9px;
-background: rgba(255, 255, 255, 0.05);
-border: 1px solid rgba(255, 255, 255, 0.10);
-color: #e2e8f0;
-}
-.showcase-card {
-background: rgba(9, 12, 19, 0.90);
-border: 1px solid rgba(56, 189, 248, 0.28);
-border-radius: 20px;
-padding: 18px;
-animation: floatSlow 5.5s ease-in-out infinite;
-box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
-}
-.feat-card {
-background: var(--panel-bg);
-border: 1px solid var(--border-dim);
-border-top: 2px solid var(--top-c, #22c55e);
-border-radius: 16px;
-padding: 18px;
-height: 100%;
-backdrop-filter: blur(14px);
-transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s ease, box-shadow 0.28s ease;
-animation: cardEnter 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.feat-card:hover {
-transform: translateY(-5px);
-border-color: rgba(255, 255, 255, 0.22);
-box-shadow: 0 16px 32px rgba(0, 0, 0, 0.42);
-}
-.feat-num {
-font-family: 'JetBrains Mono', monospace;
-font-size: 11px;
-font-weight: 800;
-color: #38bdf8;
-margin-bottom: 6px;
-}
-.feat-title { font-size: 16px; font-weight: 800; color: #ffffff; margin-bottom: 6px; }
-.feat-desc { font-size: 13px; line-height: 1.58; color: var(--text-sub); }
-.hw-spec-card {
-background: rgba(11, 15, 24, 0.88);
-border: 1px solid rgba(255, 255, 255, 0.08);
-border-radius: 14px;
-padding: 14px 16px;
-height: 100%;
-transition: border-color 0.25s ease, transform 0.25s ease;
-}
-.hw-spec-card:hover { border-color: rgba(74, 222, 128, 0.4); transform: translateY(-3px); }
-.hw-spec-head { font-size: 14px; font-weight: 800; color: #4ade80; margin-bottom: 6px; }
-.hw-spec-list { font-size: 12.5px; line-height: 1.65; color: #cbd5e1; }
-.cta-footer {
-background: linear-gradient(135deg, rgba(20, 32, 26, 0.92), rgba(15, 24, 40, 0.92));
-border: 1px solid rgba(74, 222, 128, 0.35);
-border-radius: 18px;
-padding: 22px 26px;
-margin-top: 14px;
-display: flex;
-justify-content: space-between;
-align-items: center;
-flex-wrap: wrap;
-gap: 14px;
-}
+/* --- Native Bordered Containers as Architectural Monolith Panels --- */
+[data-testid="stVerticalBlockBorderWrapper"] {{
+    background: var(--surface-panel) !important;
+    border: 1px solid var(--border-line) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
+    border-radius: 20px !important;
+    padding: 18px 20px !important;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45) !important;
+    transition: border-color 0.25s ease !important;
+}}
+[data-testid="stVerticalBlockBorderWrapper"]:hover {{
+    border-color: rgba(204, 255, 0, 0.26) !important;
+}}
 
-/* --- Login Gate Styles --- */
-.login-shell {
-background: linear-gradient(155deg, rgba(14, 19, 31, 0.95), rgba(18, 25, 42, 0.92));
-border: 1px solid rgba(74, 222, 128, 0.34);
-border-top: 3px solid #22c55e;
-border-radius: 22px;
-padding: 26px 28px 20px 28px;
-margin-top: 14px;
-box-shadow: 0 24px 55px rgba(0, 0, 0, 0.55);
-animation: cardEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.login-title { font-size: 22px; font-weight: 800; color: #ffffff; text-align: center; margin-top: 8px; }
-.login-sub { font-size: 13px; color: var(--text-muted); text-align: center; margin-top: 4px; margin-bottom: 14px; }
-.cred-hint {
-background: rgba(56, 189, 248, 0.10);
-border: 1px solid rgba(56, 189, 248, 0.28);
-border-radius: 11px;
-padding: 9px 12px;
-font-family: 'JetBrains Mono', monospace;
-font-size: 11px;
-color: #bae6fd;
-margin-bottom: 12px;
-text-align: center;
-}
+.stApp label, .stApp .stMarkdown p, .stApp [data-testid="stWidgetLabel"] p {{
+    color: var(--ice) !important;
+    font-family: 'Inter', sans-serif !important;
+}}
+div[data-testid="stTextInput"] input,
+div[data-testid="stSelectbox"] > div > div {{
+    background: #090a0f !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 10px !important;
+}}
+div[data-testid="stTextInput"] input:focus {{
+    border-color: #ccff00 !important;
+    box-shadow: 0 0 0 1px rgba(204, 255, 0, 0.5) !important;
+}}
+div[data-testid="stFileUploader"] section {{
+    background: #0c0e14 !important;
+    border: 1.5px dashed rgba(204, 255, 0, 0.35) !important;
+    border-radius: 14px !important;
+}}
+div[data-testid="stMetric"] {{
+    background: var(--surface-inner);
+    border: 1px solid var(--border-line);
+    border-radius: 14px;
+    padding: 12px 14px;
+}}
+div[data-testid="stMetricLabel"] p {{
+    color: var(--muted) !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 11px !important;
+}}
+div[data-testid="stMetricValue"] {{
+    font-family: 'Sora', sans-serif !important;
+    color: #ffffff !important;
+}}
 
-/* --- Dashboard Console Styles --- */
-.console-header {
-background: linear-gradient(135deg, rgba(14, 18, 28, 0.94), rgba(18, 24, 38, 0.92));
-border: 1px solid rgba(255, 255, 255, 0.11);
-border-left: 4px solid var(--emerald);
-border-radius: 18px;
-padding: 13px 22px;
-margin-bottom: 12px;
-backdrop-filter: blur(18px);
-display: flex;
-justify-content: space-between;
-align-items: center;
-gap: 14px;
-flex-wrap: wrap;
-box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-animation: cardEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.header-left { display: flex; align-items: center; gap: 14px; }
-.console-title { font-size: 21px; font-weight: 800; letter-spacing: -0.3px; color: #ffffff; }
-.console-title span {
-background: linear-gradient(90deg, #4ade80, #fbbf24, #38bdf8);
--webkit-background-clip: text;
--webkit-text-fill-color: transparent;
-}
-.console-sub { font-size: 12.5px; color: var(--text-muted); font-weight: 500; margin-top: 2px; }
-.header-right { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.sys-tag {
-font-family: 'JetBrains Mono', monospace;
-font-size: 11px;
-font-weight: 700;
-padding: 6px 12px;
-border-radius: 10px;
-display: inline-flex;
-align-items: center;
-gap: 7px;
-}
-.tag-net { background: rgba(56, 189, 248, 0.10); border: 1px solid rgba(56, 189, 248, 0.32); color: #7dd3fc; }
-.tag-live { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.38); color: #86efac; }
-.tag-op { background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.36); color: #fcd34d; }
-.live-beacon {
-width: 8px;
-height: 8px;
-border-radius: 50%;
-background: #22c55e;
-animation: statusPulse 1.9s infinite;
-}
+/* --- Motion Keyframes --- */
+@keyframes enterUp {{
+    0% {{ opacity: 0; transform: translateY(14px); }}
+    100% {{ opacity: 1; transform: translateY(0); }}
+}}
+@keyframes voltPulse {{
+    0%, 100% {{ transform: scale(1); box-shadow: 0 0 0 0 rgba(204, 255, 0, 0.75); }}
+    50% {{ transform: scale(1.16); box-shadow: 0 0 0 8px rgba(204, 255, 0, 0); }}
+}}
+@keyframes tickerMove {{
+    0% {{ transform: translateX(0%); }}
+    100% {{ transform: translateX(-50%); }}
+}}
+@keyframes barSlide {{
+    0% {{ background-position: 0% 50%; }}
+    100% {{ background-position: 200% 50%; }}
+}}
+@keyframes sosGlow {{
+    0%, 100% {{ box-shadow: 0 0 0 0 rgba(255, 46, 85, 0.25); }}
+    50% {{ box-shadow: 0 0 22px 2px rgba(255, 46, 85, 0.65); }}
+}}
 
-.mod-head {
-display: flex;
-justify-content: space-between;
-align-items: center;
-background: rgba(16, 21, 34, 0.85);
-border: 1px solid rgba(255, 255, 255, 0.08);
-border-radius: 11px;
-padding: 7px 12px;
-margin: 4px 0 9px 0;
-}
-.mod-title-wrap { display: flex; align-items: center; gap: 8px; }
-.mod-num {
-font-family: 'JetBrains Mono', monospace;
-font-size: 10.5px;
-font-weight: 800;
-color: #090b10;
-background: linear-gradient(135deg, #4ade80, #38bdf8);
-padding: 2px 7px;
-border-radius: 6px;
-}
-.mod-title { font-size: 13.5px; font-weight: 800; color: #f8fafc; letter-spacing: -0.1px; }
-.mod-sub { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--text-muted); }
+/* --- Tactile Volt-Carbon Buttons --- */
+div.stButton > button[kind="secondary"],
+div.stDownloadButton > button {{
+    width: 100%;
+    height: 43px;
+    font-family: 'Inter', sans-serif !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #f4f4f5 !important;
+    background: #171a23 !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    border-radius: 11px !important;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}}
+div.stButton > button[kind="secondary"]:hover,
+div.stDownloadButton > button:hover {{
+    background: #202431 !important;
+    border-color: #ccff00 !important;
+    color: #ccff00 !important;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(204, 255, 0, 0.15) !important;
+}}
+div.stButton > button[kind="primary"],
+div[data-testid="stFormSubmitButton"] > button {{
+    width: 100%;
+    height: 43px;
+    font-family: 'Sora', sans-serif !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.2px;
+    color: #0a0b0e !important;
+    background: linear-gradient(135deg, #ccff00 0%, #e5ff66 100%) !important;
+    border: none !important;
+    border-radius: 11px !important;
+    box-shadow: 0 8px 24px rgba(204, 255, 0, 0.26) !important;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}}
+div.stButton > button[kind="primary"]:hover,
+div[data-testid="stFormSubmitButton"] > button:hover {{
+    background: linear-gradient(135deg, #ff4d00 0%, #ff7b00 100%) !important;
+    color: #ffffff !important;
+    transform: translateY(-2px);
+    box-shadow: 0 10px 26px rgba(255, 77, 0, 0.36) !important;
+}}
+div.stButton > button:disabled {{
+    opacity: 0.42 !important;
+    cursor: not-allowed !important;
+    transform: none !important;
+}}
 
-.mission-pill {
-border-radius: 12px;
-padding: 8px 14px;
-font-size: 12.5px;
-font-weight: 700;
-display: flex;
-align-items: center;
-justify-content: center;
-gap: 8px;
-height: 44px;
-transition: all 0.25s ease;
-}
-.m-green { background: rgba(34, 197, 94, 0.13); border: 1px solid rgba(34, 197, 94, 0.42); color: #86efac; }
-.m-amber { background: rgba(245, 158, 11, 0.13); border: 1px solid rgba(245, 158, 11, 0.42); color: #fcd34d; }
-.m-sky   { background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.38); color: #bae6fd; }
-.m-rose  { background: rgba(244, 63, 94, 0.18); border: 1px solid rgba(244, 63, 94, 0.65); color: #fecdd3; animation: dangerPulse 1.5s infinite; }
+/* --- Sidebar Brand & Status --- */
+.sb-brand {{
+    background: #141720;
+    border: 1px solid rgba(204, 255, 0, 0.24);
+    border-radius: 14px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+}}
+.sb-title {{
+    font-family: 'Sora', sans-serif;
+    font-size: 18px;
+    font-weight: 800;
+    color: #ffffff;
+    letter-spacing: -0.3px;
+}}
+.sb-title span {{ color: #ccff00; }}
+.sb-sub {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 2px;
+}}
+.sb-group-lbl {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.9px;
+    text-transform: uppercase;
+    margin: 12px 0 6px 2px;
+}}
+.sb-status {{
+    border-radius: 10px;
+    padding: 8px 11px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}}
+.sbs-ok {{ background: rgba(204, 255, 0, 0.11); border: 1px solid rgba(204, 255, 0, 0.42); color: #ccff00; }}
+.sbs-warn {{ background: rgba(255, 77, 0, 0.12); border: 1px solid rgba(255, 77, 0, 0.42); color: #ff8552; }}
+.sbs-alert {{ background: rgba(255, 46, 85, 0.18); border: 1px solid #ff2e55; color: #ff8fa3; animation: sosGlow 1.4s infinite; }}
+.v-dot {{ width: 8px; height: 8px; border-radius: 50%; background: #ccff00; animation: voltPulse 1.8s infinite; flex-shrink: 0; }}
 
-.ch-card {
-background: var(--panel-bg);
-border: 1px solid var(--border-dim);
-border-top: 2px solid var(--accent-line, #22c55e);
-border-radius: 16px;
-padding: 12px 15px 8px 15px;
-margin-top: 4px;
-margin-bottom: 12px;
-backdrop-filter: blur(16px);
-transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.25s ease;
-animation: cardEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.ch-card:hover {
-transform: translateY(-4px);
-border-color: rgba(255, 255, 255, 0.22);
-box-shadow: 0 14px 28px rgba(0, 0, 0, 0.4);
-}
-.ch-body { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.ch-meta { flex: 1; min-width: 0; }
-.ch-id { font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 700; color: var(--text-muted); letter-spacing: 0.4px; }
-.ch-name { font-size: 13px; font-weight: 700; color: #e2e8f0; margin-top: 1px; }
-.ch-val { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; font-size: 25px; font-weight: 800; color: #ffffff; margin: 2px 0 4px 0; }
-.ch-badge { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
-.ch-hint { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+/* --- Dedicated Workspace Page Title Banner --- */
+.ws-header {{
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+    animation: enterUp 0.35s ease-out;
+}}
+.ws-kicker {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #ccff00;
+    letter-spacing: 0.9px;
+    text-transform: uppercase;
+}}
+.ws-title {{
+    font-family: 'Sora', sans-serif;
+    font-size: 27px;
+    font-weight: 800;
+    color: #ffffff;
+    letter-spacing: -0.6px;
+    margin-top: 2px;
+}}
+.ws-meta {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    text-align: right;
+}}
 
-.struct-box {
-background: var(--panel-bg);
-border: 1px solid var(--border-dim);
-border-radius: 16px;
-padding: 13px 14px;
-margin-bottom: 10px;
-backdrop-filter: blur(16px);
-}
-.act-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; }
-.act-cell {
-background: var(--panel-sub);
-border: 1px solid rgba(255, 255, 255, 0.07);
-border-radius: 9px;
-padding: 6px 9px;
-display: flex;
-justify-content: space-between;
-align-items: center;
-font-size: 11px;
-}
-.act-k { color: var(--text-muted); font-weight: 600; }
-.act-v { font-family: 'JetBrains Mono', monospace; font-weight: 700; color: #4ade80; }
+/* --- Marquee Ticker on Landing Page --- */
+.ticker-shell {{
+    overflow: hidden;
+    background: #141720;
+    border-top: 1px solid rgba(204, 255, 0, 0.22);
+    border-bottom: 1px solid rgba(204, 255, 0, 0.22);
+    border-radius: 12px;
+    padding: 9px 0;
+    margin: 12px 0 18px 0;
+}}
+.ticker-track {{
+    display: flex;
+    white-space: nowrap;
+    width: max-content;
+    animation: tickerMove 22s linear infinite;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #ccff00;
+    letter-spacing: 0.8px;
+}}
+.ticker-track span {{ margin: 0 22px; }}
+.ticker-sep {{ color: #ff4d00; }}
 
-.dna-core-card {
-background: linear-gradient(170deg, rgba(14, 19, 30, 0.92), rgba(16, 24, 36, 0.90));
-border: 1px solid rgba(34, 197, 94, 0.28);
-border-radius: 16px;
-padding: 12px;
-margin-bottom: 10px;
-text-align: center;
-box-shadow: inset 0 0 26px rgba(34, 197, 94, 0.06);
-}
-.dna-legend {
-display: flex;
-justify-content: space-between;
-font-family: 'JetBrains Mono', monospace;
-font-size: 10px;
-font-weight: 700;
-padding: 4px 6px;
-border-radius: 8px;
-background: rgba(9, 11, 16, 0.72);
-margin-top: 6px;
-}
+/* --- Sensor & Agronomy Cards (ONLY USED IN MODULE 01) --- */
+.volt-card {{
+    background: var(--surface-inner);
+    border: 1px solid var(--border-line);
+    border-top: 3px solid var(--vc, #ccff00);
+    border-radius: 16px;
+    padding: 16px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    transition: transform 0.22s ease, border-color 0.22s ease;
+    animation: enterUp 0.45s ease-out;
+}}
+.volt-card:hover {{ transform: translateY(-4px); border-color: rgba(204, 255, 0, 0.45); }}
+.vc-pin {{ font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); }}
+.vc-name {{ font-size: 14px; font-weight: 600; color: #e4e4e7; margin-top: 2px; }}
+.vc-val {{ font-family: 'Sora', sans-serif; font-size: 29px; font-weight: 800; color: #ffffff; margin: 4px 0; }}
+.vc-tag {{ display: inline-block; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }}
+.vc-note {{ font-size: 11.5px; color: var(--muted); margin-top: 6px; }}
 
-.diag-header-card {
-background: linear-gradient(135deg, rgba(15, 20, 32, 0.92), rgba(20, 27, 42, 0.90));
-border-radius: 16px;
-padding: 14px 16px;
-margin-bottom: 10px;
-animation: cardEnter 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.diag-name { font-size: 19px; font-weight: 800; color: #ffffff; line-height: 1.25; }
-.tag-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
-.info-chip {
-font-size: 11px;
-font-weight: 600;
-padding: 3px 9px;
-border-radius: 8px;
-background: rgba(255, 255, 255, 0.06);
-border: 1px solid rgba(255, 255, 255, 0.10);
-color: #e2e8f0;
-}
+.agro-tile {{
+    background: var(--surface-inner);
+    border: 1px solid var(--border-line);
+    border-left: 4px solid var(--ac, #ccff00);
+    border-radius: 15px;
+    padding: 16px 18px;
+    transition: transform 0.22s ease;
+}}
+.agro-tile:hover {{ transform: translateY(-3px); }}
+.at-k {{ font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted); text-transform: uppercase; }}
+.at-v {{ font-family: 'Sora', sans-serif; font-size: 25px; font-weight: 800; color: #ffffff; margin: 4px 0; }}
+.at-s {{ font-size: 12.5px; color: #d4d4d8; }}
 
-.kpi-2x2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-bottom: 9px; }
-.kpi-cell { background: var(--panel-sub); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 11px; padding: 9px 11px; }
-.kpi-lbl { font-size: 11px; color: var(--text-muted); font-weight: 600; }
-.kpi-val { font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 800; margin-top: 2px; }
-.kpi-note { font-size: 10.5px; color: var(--text-sub); margin-top: 2px; }
+/* --- Pathology Report Cards (ONLY USED IN MODULE 03) --- */
+.diag-head-box {{
+    background: var(--surface-inner);
+    border: 1px solid var(--border-line);
+    border-radius: 16px;
+    padding: 15px 18px;
+    margin-bottom: 12px;
+}}
+.diag-title {{ font-family: 'Sora', sans-serif; font-size: 22px; font-weight: 800; color: #ffffff; }}
+.pill-row {{ display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }}
+.meta-chip {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    padding: 3px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    color: #e4e4e7;
+}}
+.kpi-4 {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 12px; }}
+.kpi-box {{ background: var(--surface-inner); border: 1px solid var(--border-line); border-radius: 13px; padding: 11px 13px; }}
+.kb-l {{ font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); text-transform: uppercase; }}
+.kb-v {{ font-family: 'Sora', sans-serif; font-size: 17px; font-weight: 700; color: #ffffff; margin-top: 3px; }}
+.kb-s {{ font-size: 11px; color: var(--muted); margin-top: 2px; }}
 
-.bar-card { background: var(--panel-sub); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 11px; padding: 10px 12px; margin-bottom: 9px; }
-.bar-card-title { font-size: 12px; font-weight: 700; color: #f1f5f9; margin-bottom: 5px; }
-.bar-meta { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; color: #cbd5e1; }
-.bar-rail { width: 100%; height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 999px; overflow: hidden; }
-.bar-flow { height: 100%; border-radius: 999px; background-size: 200% 100%; animation: shimmerTrack 2.8s linear infinite; transition: width 0.5s ease; }
+.meter-box {{ background: var(--surface-inner); border: 1px solid var(--border-line); border-radius: 13px; padding: 12px 14px; margin-bottom: 10px; }}
+.mb-t {{ font-size: 12.5px; font-weight: 700; color: #ffffff; margin-bottom: 6px; }}
+.mb-r {{ display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 4px; color: #d4d4d8; }}
+.mb-rail {{ width: 100%; height: 9px; background: rgba(255, 255, 255, 0.08); border-radius: 999px; overflow: hidden; }}
+.mb-fill {{ height: 100%; border-radius: 999px; background-size: 200% 100%; animation: barSlide 2.6s linear infinite; }}
 
-.protocol-card {
-background: var(--panel-sub);
-border: 1px solid rgba(255, 255, 255, 0.08);
-border-radius: 13px;
-padding: 12px 13px;
-font-size: 12.6px;
-line-height: 1.56;
-color: #e2e8f0;
-min-height: 168px;
-}
-.protocol-head { font-size: 12px; font-weight: 800; margin-bottom: 6px; }
+.advice-box {{
+    background: var(--surface-inner);
+    border: 1px solid var(--border-line);
+    border-radius: 15px;
+    padding: 14px 16px;
+    font-size: 13px;
+    line-height: 1.62;
+    color: #d4d4d8;
+    min-height: 175px;
+}}
+.ab-h {{ font-family: 'Sora', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 7px; }}
 
-div.stButton > button {
-width: 100%;
-height: 41px;
-font-family: 'Plus Jakarta Sans', sans-serif !important;
-font-size: 12.5px !important;
-font-weight: 700 !important;
-color: #f8fafc !important;
-background: linear-gradient(180deg, rgba(24, 31, 48, 0.95), rgba(15, 20, 32, 0.95)) !important;
-border: 1px solid rgba(74, 222, 128, 0.32) !important;
-border-radius: 10px !important;
-transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
-}
-div.stButton > button:hover {
-background: linear-gradient(135deg, #22c55e, #16a34a) !important;
-color: #051109 !important;
-border-color: #86efac !important;
-transform: translateY(-2px);
-box-shadow: 0 7px 18px rgba(34, 197, 94, 0.32) !important;
-}
-div.stButton > button:active { transform: scale(0.97); }
-
-.standby-card {
-background: rgba(14, 18, 28, 0.68);
-border: 1px dashed rgba(74, 222, 128, 0.35);
-border-radius: 16px;
-padding: 64px 24px;
-text-align: center;
-color: #cbd5e1;
-}
+/* --- Talking Robot Chat Bubbles (ONLY USED IN MODULE 04) --- */
+.robo-msg {{
+    background: var(--surface-inner);
+    border: 1px solid var(--border-line);
+    border-left: 4px solid #ccff00;
+    border-radius: 14px;
+    padding: 13px 16px;
+    margin-bottom: 10px;
+    font-size: 13.5px;
+    line-height: 1.62;
+    animation: enterUp 0.35s ease-out;
+}}
+.rm-q {{ font-weight: 700; color: #ff8552; margin-bottom: 5px; }}
+.rm-a {{ color: #f4f4f5; }}
+.rm-m {{ font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); margin-top: 6px; }}
 </style>
 """, unsafe_allow_html=True)
 
 # =========================================================================
-# BACKEND API & SVG VISUAL HELPERS
+# BACKEND API HELPERS
 # =========================================================================
 def fetch_system_status():
     try:
@@ -532,6 +453,13 @@ def fetch_system_status():
     except Exception:
         pass
     return False, None
+
+def link_rover_ip_manual(ip_str: str):
+    try:
+        r = requests.post(f"{BACKEND_URL}/api/set_rover_ip", json={"ip": ip_str}, timeout=2.5)
+        return r.status_code == 200, r.json()
+    except Exception as e:
+        return False, {"message": str(e)}
 
 def send_move_command(cmd: str, speed: int):
     try:
@@ -550,6 +478,40 @@ def trigger_esp32_cam():
         requests.post(f"{BACKEND_URL}/api/camera", json={"capture": True}, timeout=1.5)
     except Exception:
         pass
+
+def trigger_audio_signature(pattern: str):
+    try:
+        requests.post(f"{BACKEND_URL}/api/audio", json={"pattern": pattern}, timeout=1.5)
+    except Exception:
+        pass
+
+def reset_field_map():
+    try:
+        requests.post(f"{BACKEND_URL}/api/reset_map", timeout=1.5)
+    except Exception:
+        pass
+
+def ask_local_copilot(question: str, web_mode: str = "auto"):
+    try:
+        r = requests.post(
+            f"{BACKEND_URL}/api/copilot",
+            json={"question": question, "web_mode": web_mode},
+            timeout=95,
+        )
+        if r.status_code == 200:
+            return True, r.json()
+    except Exception as e:
+        return False, {"error": str(e)}
+    return False, {"error": "Backend unavailable"}
+
+def fetch_printable_certificate_html() -> str:
+    try:
+        r = requests.get(f"{BACKEND_URL}/api/report_html", timeout=4.0)
+        if r.status_code == 200:
+            return r.text
+    except Exception:
+        pass
+    return "<html><body><h2>Run backend/app.py to generate certificate.</h2></body></html>"
 
 def clear_scan_history():
     try:
@@ -571,180 +533,552 @@ def safe_upload_url(raw_name, cache_tag=""):
         return f"{base}{sep}v={quote(str(cache_tag))}"
     return base
 
-def mod_header(num: str, title: str, subtitle: str):
+def ws_banner(kicker: str, title: str, right_meta: str):
     st.markdown(
-        f'<div class="mod-head">'
-        f'<div class="mod-title-wrap"><span class="mod-num">{html.escape(num)}</span>'
-        f'<span class="mod-title">{html.escape(title)}</span></div>'
-        f'<span class="mod-sub">{html.escape(subtitle)}</span>'
+        f'<div class="ws-header">'
+        f'<div><div class="ws-kicker">{html.escape(kicker)}</div>'
+        f'<div class="ws-title">{html.escape(title)}</div></div>'
+        f'<div class="ws-meta">{html.escape(right_meta)}</div>'
         f'</div>',
         unsafe_allow_html=True,
     )
 
-def svg_mini_dna_crest(size: int = 36) -> str:
-    return (
-        f'<svg width="{size}" height="{size}" viewBox="0 0 36 36" style="animation:dnaSpinIcon 16s linear infinite;">'
-        f'<circle cx="18" cy="18" r="16" fill="rgba(34,197,94,0.12)" stroke="rgba(74,222,128,0.45)" stroke-width="1.4"/>'
-        f'<path d="M11,8 C25,13 25,23 11,28" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>'
-        f'<path d="M25,8 C11,13 11,23 25,28" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>'
-        f'<line x1="12" y1="12" x2="24" y2="12" stroke="#fbbf24" stroke-width="1.5"/>'
-        f'<line x1="14" y1="18" x2="22" y2="18" stroke="#fbbf24" stroke-width="1.5"/>'
-        f'<line x1="12" y1="24" x2="24" y2="24" stroke="#fbbf24" stroke-width="1.5"/>'
-        f'</svg>'
-    )
-
-def svg_sensor_ring_and_wave(pct: float, color_hex: str, center_txt: str, wave_path: str) -> tuple[str, str]:
+def svg_volt_ring(pct: float, color_hex: str, label: str) -> str:
     clamped = min(100.0, max(0.0, float(pct)))
-    circ = 188.5
+    circ = 201.06
     offset = round(circ * (1.0 - clamped / 100.0), 1)
-    ring_svg = (
-        f'<svg width="68" height="68" viewBox="0 0 76 76">'
-        f'<circle cx="38" cy="38" r="30" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="6"/>'
-        f'<circle cx="38" cy="38" r="30" fill="none" stroke="{color_hex}" stroke-width="6" '
+    return (
+        f'<svg width="74" height="74" viewBox="0 0 80 80">'
+        f'<circle cx="40" cy="40" r="32" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="6.5"/>'
+        f'<circle cx="40" cy="40" r="32" fill="none" stroke="{color_hex}" stroke-width="6.5" '
         f'stroke-linecap="round" stroke-dasharray="{circ}" stroke-dashoffset="{offset}" '
-        f'transform="rotate(-90 38 38)"/>'
-        f'<text x="38" y="42" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, monospace" '
-        f'font-size="12" font-weight="800">{html.escape(center_txt)}</text>'
-        f'</svg>'
-    )
-    wave_svg = (
-        f'<svg width="100%" height="18" viewBox="0 0 220 18" preserveAspectRatio="none" style="margin-top:6px;">'
-        f'<path d="{wave_path}" fill="none" stroke="{color_hex}" stroke-opacity="0.22" stroke-width="1.5"/>'
-        f'<path class="wave-line" d="{wave_path}" fill="none" stroke="{color_hex}" stroke-width="1.8"/>'
-        f'</svg>'
-    )
-    return ring_svg, wave_svg
-
-def build_botanical_dna_helix_svg(has_scan: bool, is_sick: bool, soil: int, temp: float, hum: float) -> str:
-    strand_a = "#38bdf8"
-    strand_b = "#4ade80"
-    fusion_col = "#f43f5e" if (has_scan and is_sick) else ("#fbbf24" if has_scan else "#22c55e")
-
-    rungs, nodes_a, nodes_b = [], [], []
-    coords = [
-        (24, 52, 168), (46, 86, 134), (68, 146, 74), (90, 168, 52),
-        (112, 134, 86), (134, 74, 146), (156, 52, 168), (178, 86, 134),
-        (200, 146, 74), (222, 168, 52)
-    ]
-    for idx, (y, x1, x2) in enumerate(coords):
-        delay = round(idx * 0.22, 2)
-        mid_x = int((x1 + x2) / 2)
-        rungs.append(
-            f'<line class="dna-rung" x1="{x1}" y1="{y}" x2="{x2}" y2="{y}" '
-            f'stroke="{fusion_col}" stroke-width="2" style="animation-delay:{delay}s;"/>'
-            f'<circle cx="{mid_x}" cy="{y}" r="2.2" fill="#fbbf24" opacity="0.85"/>'
-        )
-        nodes_a.append(f'<circle class="dna-node-a" cx="{x1}" cy="{y}" r="4.5" fill="{strand_a}" style="animation-delay:{delay}s;"/>')
-        nodes_b.append(f'<circle class="dna-node-b" cx="{x2}" cy="{y}" r="4.5" fill="{strand_b}" style="animation-delay:{delay}s;"/>')
-
-    return (
-        f'<svg width="100%" height="236" viewBox="0 0 220 245">'
-        f'<defs>'
-        f'<linearGradient id="helixBg" x1="0%" y1="0%" x2="0%" y2="100%">'
-        f'<stop offset="0%" stop-color="#38bdf8" stop-opacity="0.12"/>'
-        f'<stop offset="100%" stop-color="#22c55e" stop-opacity="0.12"/>'
-        f'</linearGradient>'
-        f'</defs>'
-        f'<rect x="14" y="8" width="192" height="228" rx="14" fill="url(#helixBg)" stroke="rgba(255,255,255,0.07)"/>'
-        f'{"".join(rungs)}'
-        f'<path d="M52,24 C86,46 146,68 168,90 C134,112 74,134 52,156 C86,178 146,200 168,222" '
-        f'fill="none" stroke="{strand_a}" stroke-width="2.6" stroke-linecap="round"/>'
-        f'<path d="M168,24 C134,46 74,68 52,90 C86,112 146,134 168,156 C134,178 74,200 52,222" '
-        f'fill="none" stroke="{strand_b}" stroke-width="2.6" stroke-linecap="round"/>'
-        f'{"".join(nodes_a)}'
-        f'{"".join(nodes_b)}'
-        f'<text x="110" y="239" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" '
-        f'font-size="8.5" font-weight="700">FUSION: S{soil}% · T{temp:.0f}° · H{hum:.0f}%</text>'
+        f'transform="rotate(-90 40 40)"/>'
+        f'<text x="40" y="44" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" '
+        f'font-size="12" font-weight="700">{html.escape(label)}</text>'
         f'</svg>'
     )
 
-def build_rover_twin_svg(cmd: str, speed: int, radar_deg: int, soil_deg: int, obstacle: bool, auto_mode: bool) -> str:
-    c = cmd.lower().strip()
-    fl_cls = fr_cls = rl_cls = rr_cls = ""
-    fl_col = fr_col = rl_col = rr_col = "#475569"
-    if c == "forward":
-        fl_cls = fr_cls = rl_cls = rr_cls = "wheel-fwd"
-        fl_col = fr_col = rl_col = rr_col = "#22c55e"
-    elif c == "backward":
-        fl_cls = fr_cls = rl_cls = rr_cls = "wheel-rev"
-        fl_col = fr_col = rl_col = rr_col = "#f59e0b"
-    elif c == "left":
-        fl_cls = rl_cls = "wheel-rev"
-        fr_cls = rr_cls = "wheel-fwd"
-        fl_col = rl_col = "#f59e0b"
-        fr_col = rr_col = "#38bdf8"
-    elif c == "right":
-        fl_cls = rl_cls = "wheel-fwd"
-        fr_cls = rr_cls = "wheel-rev"
-        fl_col = rl_col = "#38bdf8"
-        fr_col = rr_col = "#f59e0b"
 
-    turret_rot = max(-75, min(75, 90 - int(radar_deg)))
-    arm_rot = max(0, min(90, int(soil_deg) - 10))
-    beam_col = "#f43f5e" if obstacle else ("#fbbf24" if auto_mode else "#38bdf8")
-    probe_col = "#4ade80" if soil_deg >= 60 else "#94a3b8"
-    pwm_w = int((min(255, max(0, speed)) / 255.0) * 82)
+# =========================================================================
+# 60FPS HTML5 CANVAS #2: LIVE 2D TRAJECTORY & DISEASE PIN MAP
+# =========================================================================
+def render_2d_field_map_canvas(pose: dict, trajectory: list, field_pins: list, radar_deg: int, obstacle: bool, cmd: str):
+    payload_json = json.dumps({
+        "pose": pose,
+        "trajectory": trajectory[-160:],
+        "pins": field_pins[-45:],
+        "radarDeg": int(radar_deg),
+        "obs": bool(obstacle),
+        "cmd": str(cmd),
+    })
 
-    return (
-        f'<svg width="100%" height="172" viewBox="0 0 320 176">'
-        f'<defs>'
-        f'<linearGradient id="roverBody" x1="0%" y1="0%" x2="100%" y2="100%">'
-        f'<stop offset="0%" stop-color="#111827"/><stop offset="100%" stop-color="#1e293b"/>'
-        f'</linearGradient>'
-        f'</defs>'
-        f'<circle class="sonar-ring" cx="160" cy="42" r="25" fill="none" stroke="{beam_col}" stroke-width="1.5"/>'
-        f'<g transform="rotate({turret_rot} 160 42)">'
-        f'<polygon points="160,42 128,4 192,4" fill="{beam_col}" fill-opacity="0.18"/>'
-        f'<rect x="146" y="34" width="28" height="12" rx="4" fill="#090b10" stroke="{beam_col}" stroke-width="1.6"/>'
-        f'<circle cx="153" cy="34" r="2.8" fill="{beam_col}"/>'
-        f'<circle cx="167" cy="34" r="2.8" fill="{beam_col}"/>'
-        f'</g>'
-        f'<rect x="92" y="50" width="16" height="31" rx="5" fill="#090b10" stroke="{fl_col}" stroke-width="2.4" class="{fl_cls}"/>'
-        f'<rect x="92" y="109" width="16" height="31" rx="5" fill="#090b10" stroke="{rl_col}" stroke-width="2.4" class="{rl_cls}"/>'
-        f'<rect x="212" y="50" width="16" height="31" rx="5" fill="#090b10" stroke="{fr_col}" stroke-width="2.4" class="{fr_cls}"/>'
-        f'<rect x="212" y="109" width="16" height="31" rx="5" fill="#090b10" stroke="{rr_col}" stroke-width="2.4" class="{rr_cls}"/>'
-        f'<rect x="112" y="43" width="96" height="104" rx="15" fill="url(#roverBody)" stroke="rgba(74,222,128,0.52)" stroke-width="1.6"/>'
-        f'<rect x="121" y="54" width="78" height="82" rx="9" fill="rgba(9,11,16,0.72)" stroke="rgba(255,255,255,0.08)"/>'
-        f'<text x="160" y="70" text-anchor="middle" fill="#f8fafc" font-family="Plus Jakarta Sans, sans-serif" font-size="10.5" font-weight="800">AGRIBOT 4WD</text>'
-        f'<text x="160" y="84" text-anchor="middle" fill="#4ade80" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700">DRIVE: {html.escape(c.upper())}</text>'
-        f'<rect x="119" y="95" width="82" height="7" rx="3.5" fill="rgba(255,255,255,0.08)"/>'
-        f'<rect x="119" y="95" width="{pwm_w}" height="7" rx="3.5" fill="#22c55e"/>'
-        f'<text x="160" y="115" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="8">PWM: {speed}/255</text>'
-        f'<text x="160" y="128" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="8">RADAR D25: {radar_deg}°</text>'
-        f'<g transform="rotate({arm_rot} 208 95)">'
-        f'<rect x="208" y="91" width="42" height="8" rx="4" fill="#1e293b" stroke="{probe_col}" stroke-width="1.5"/>'
-        f'<circle cx="250" cy="95" r="4.5" fill="{probe_col}"/>'
-        f'</g>'
-        f'<text x="272" y="163" text-anchor="middle" fill="{probe_col}" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700">ARM D13: {soil_deg}°</text>'
-        f'<text x="48" y="163" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700">L298N DUAL-H</text>'
-        f'</svg>'
-    )
+    html_doc = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+      * {{ margin: 0; padding: 0; box-sizing: border-box; font-family: 'JetBrains Mono', monospace; }}
+      body {{ background: transparent; overflow: hidden; }}
+      .map-wrap {{
+        width: 100%; height: 390px; border-radius: 16px; overflow: hidden;
+        background: radial-gradient(circle at 50% 50%, #151822 0%, #0b0d12 100%);
+        border: 1px solid rgba(204, 255, 0, 0.25);
+      }}
+      canvas {{ width: 100%; height: 100%; display: block; }}
+    </style>
+    </head>
+    <body>
+      <div class="map-wrap"><canvas id="mCan"></canvas></div>
+      <script>
+        const DATA = {payload_json};
+        const c = document.getElementById('mCan');
+        const ctx = c.getContext('2d');
+        function resize() {{
+          c.width = c.offsetWidth * devicePixelRatio;
+          c.height = c.offsetHeight * devicePixelRatio;
+          ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+        }}
+        window.addEventListener('resize', resize); resize();
 
-def build_preventive_plan(is_sick: bool, severity: str, soil: int, temp: float, humid: float, auto_mode: bool) -> str:
+        let t = 0;
+        function draw() {{
+          const W = c.offsetWidth, H = c.offsetHeight;
+          ctx.clearRect(0, 0, W, H);
+          t += 0.032;
+
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+          ctx.lineWidth = 1;
+          for (let x = 0; x < W; x += 28) {{ ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }}
+          for (let y = 0; y < H; y += 28) {{ ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }}
+
+          const cx = W * 0.50, cy = H * 0.52;
+          const rx = Number(DATA.pose.x_cm || 0);
+          const ry = Number(DATA.pose.y_cm || 0);
+          const hdg = Number(DATA.pose.heading_deg || 90);
+
+          let maxExtent = 120;
+          DATA.trajectory.forEach(p => {{ maxExtent = Math.max(maxExtent, Math.abs(p.x - rx) + 50, Math.abs(p.y - ry) + 50); }});
+          DATA.pins.forEach(p => {{ maxExtent = Math.max(maxExtent, Math.abs(p.x - rx) + 50, Math.abs(p.y - ry) + 50); }});
+          const scale = Math.min(1.5, (Math.min(W, H) * 0.42) / maxExtent);
+          const toScr = (wx, wy) => ({{ sx: cx + (wx - rx) * scale, sy: cy - (wy - ry) * scale }});
+
+          const home = toScr(0, 0);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+          ctx.strokeRect(home.sx - 7, home.sy - 7, 14, 14);
+          ctx.fillStyle = '#8b8f9c';
+          ctx.font = '700 10px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('ORIGIN (0,0)', home.sx, home.sy + 18);
+
+          if (DATA.trajectory.length > 1) {{
+            ctx.beginPath();
+            DATA.trajectory.forEach((pt, i) => {{
+              const s = toScr(pt.x, pt.y);
+              if (i === 0) ctx.moveTo(s.sx, s.sy);
+              else ctx.lineTo(s.sx, s.sy);
+            }});
+            ctx.strokeStyle = '#ccff00';
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+          }}
+
+          DATA.pins.forEach((pin, i) => {{
+            const s = toScr(pin.x, pin.y);
+            const col = pin.is_diseased ? '#ff2e55' : '#ccff00';
+            ctx.beginPath();
+            ctx.arc(s.sx, s.sy, 7.5 + Math.sin(t * 3 + i) * 1.6, 0, Math.PI * 2);
+            ctx.fillStyle = pin.is_diseased ? 'rgba(255,46,85,0.28)' : 'rgba(204,255,0,0.24)';
+            ctx.fill();
+            ctx.beginPath(); ctx.arc(s.sx, s.sy, 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = col; ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '700 10px "JetBrains Mono", monospace';
+            ctx.fillText(`#${{i + 1}} ${{pin.is_diseased ? 'BLIGHT' : 'HEALTHY'}}`, s.sx, s.sy - 11);
+          }});
+
+          const rad = (hdg + (DATA.radarDeg - 90)) * Math.PI / 180;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, 62, -rad - 0.28, -rad + 0.28);
+          ctx.closePath();
+          ctx.fillStyle = DATA.obs ? 'rgba(255, 46, 85, 0.34)' : 'rgba(204, 255, 0, 0.20)';
+          ctx.fill();
+
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(-hdg * Math.PI / 180);
+          ctx.beginPath();
+          ctx.moveTo(14, 0); ctx.lineTo(-9, -8); ctx.lineTo(-5, 0); ctx.lineTo(-9, 8);
+          ctx.closePath();
+          ctx.fillStyle = '#ff4d00';
+          ctx.fill();
+          ctx.restore();
+
+          ctx.fillStyle = '#ccff00';
+          ctx.font = '700 11px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(`POS (${{rx.toFixed(0)}}cm, ${{ry.toFixed(0)}}cm) • HDG ${{hdg.toFixed(0)}}° • CMD: ${{DATA.cmd.toUpperCase()}}`, 16, 22);
+          ctx.fillStyle = '#8b8f9c';
+          ctx.fillText(`PINS: ${{DATA.pins.length}} • DISTANCE: ${{(Number(DATA.pose.total_dist_cm || 0) / 100).toFixed(2)}} m`, 16, H - 14);
+
+          requestAnimationFrame(draw);
+        }}
+        draw();
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html_doc, height=398)
+
+
+# =========================================================================
+# 60FPS HTML5 CANVAS #3: REAL TALKING AI ROBOT (NEURAL HINDI+ENGLISH VOICE)
+# =========================================================================
+def render_talking_robot_stage(latest_reply: str, auto_speak: bool, soil: int, temp: float, hum: float):
+    default_msg = "नमस्ते Commander! मैं TERRA-BOT हूँ, आपका AI Agronomist. आप मुझसे मिट्टी, सिंचाई, मौसम या पत्ते की बीमारी के बारे में हिंदी या English में पूछ सकते हैं।"
+    safe_reply = json.dumps(latest_reply or default_msg).replace("</", "<\\/")
+    auto_flag = "true" if auto_speak else "false"
+    tts_url = json.dumps(f"{BACKEND_URL}/api/tts")
+
+    html_doc = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+      * {{ margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', system-ui, sans-serif; }}
+      body {{ background: transparent; overflow: hidden; }}
+      .robo-stage {{
+        position: relative; width: 100%; height: 505px; border-radius: 18px; overflow: hidden;
+        background: radial-gradient(circle at 50% 36%, #1a1d28 0%, #0d0f15 65%, #08090c 100%);
+        border: 1px solid rgba(204, 255, 0, 0.28);
+        display: flex; flex-direction: column; justify-content: space-between;
+      }}
+      canvas {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
+      .top-hud {{
+        position: relative; z-index: 3; display: flex; justify-content: space-between; align-items: center;
+        padding: 14px 18px; pointer-events: none;
+      }}
+      .bot-badge {{
+        font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; color: #ccff00;
+        background: rgba(204, 255, 0, 0.12); border: 1px solid rgba(204, 255, 0, 0.4);
+        padding: 4px 11px; border-radius: 999px;
+      }}
+      .bot-state {{
+        font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; color: #ff8552;
+        background: rgba(255, 77, 0, 0.14); border: 1px solid rgba(255, 77, 0, 0.42);
+        padding: 4px 11px; border-radius: 999px;
+      }}
+      .bottom-bar {{
+        position: relative; z-index: 3; padding: 12px 16px 14px 16px;
+        background: linear-gradient(180deg, transparent, rgba(8, 9, 12, 0.96) 28%);
+        display: flex; flex-direction: column; gap: 9px;
+      }}
+      .caption-box {{
+        background: rgba(18, 20, 27, 0.90); border: 1px solid rgba(255, 255, 255, 0.10);
+        border-radius: 12px; padding: 9px 12px; color: #e4e4e7; font-size: 12.4px;
+        line-height: 1.5; max-height: 66px; overflow-y: auto;
+      }}
+      .voice-row {{ display: flex; gap: 8px; align-items: center; }}
+      .vselect {{
+        width: 100%; height: 34px; border-radius: 9px; padding: 0 10px;
+        background: #141720; color: #e4e4e7; border: 1px solid rgba(204, 255, 0, 0.30);
+        font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600; outline: none;
+      }}
+      .controls {{ display: flex; gap: 8px; }}
+      .rbtn {{
+        flex: 1; height: 38px; border-radius: 10px; font-family: 'Sora', sans-serif;
+        font-weight: 700; font-size: 12px; cursor: pointer; border: none; transition: all 0.18s ease;
+      }}
+      .btn-talk {{
+        background: linear-gradient(135deg, #ccff00, #e5ff66); color: #0a0b0e;
+        box-shadow: 0 6px 18px rgba(204, 255, 0, 0.28);
+      }}
+      .btn-talk:hover {{ filter: brightness(1.08); transform: translateY(-1px); }}
+      .btn-mute {{
+        background: #1b1e29; color: #f4f4f5; border: 1px solid rgba(255, 255, 255, 0.16);
+      }}
+      .btn-mute:hover {{ border-color: #ff4d00; color: #ff8552; }}
+    </style>
+    </head>
+    <body>
+      <div class="robo-stage" id="stage">
+        <canvas id="rCan"></canvas>
+        <div class="top-hud">
+          <span class="bot-badge">🤖 TERRA-BOT • HD HINDI + EN VOICE</span>
+          <span class="bot-state" id="statePill">IDLE • LISTENING</span>
+        </div>
+        <div class="bottom-bar">
+          <div class="caption-box" id="capBox"></div>
+          <div class="voice-row">
+            <select class="vselect" id="voiceSelect">
+              <option value="auto">🎙️ Auto (Hindi + English Smart)</option>
+              <option value="hi-IN-MadhurNeural">🇮🇳 Hindi + EN — Madhur (Male)</option>
+              <option value="hi-IN-SwaraNeural">🇮🇳 Hindi + EN — Swara (Female)</option>
+              <option value="en-IN-PrabhatNeural">🇮🇳 Indian English — Prabhat (Male)</option>
+              <option value="en-IN-NeerjaNeural">🇮🇳 Indian English — Neerja (Female)</option>
+            </select>
+          </div>
+          <div class="controls">
+            <button class="rbtn btn-talk" id="speakBtn">🔊 Speak Latest Reply</button>
+            <button class="rbtn btn-mute" id="stopBtn">🔇 Stop Voice</button>
+          </div>
+        </div>
+      </div>
+      <script>
+        const SPEECH_TEXT = {safe_reply};
+        const AUTO_SPEAK = {auto_flag};
+        const TTS_API_URL = {tts_url};
+        const TELEMETRY = "SOIL {soil}% · TEMP {temp:.1f}C · RH {hum:.0f}%";
+
+        const capBox = document.getElementById('capBox');
+        const statePill = document.getElementById('statePill');
+        const voiceSelect = document.getElementById('voiceSelect');
+        capBox.textContent = SPEECH_TEXT;
+
+        try {{
+          const saved = localStorage.getItem('terrabot_voice');
+          if (saved) voiceSelect.value = saved;
+          voiceSelect.addEventListener('change', () => localStorage.setItem('terrabot_voice', voiceSelect.value));
+        }} catch (e) {{}}
+
+        const c = document.getElementById('rCan');
+        const ctx = c.getContext('2d');
+        let mouse = {{ x: 0, y: 0 }};
+        let isSpeaking = false;
+        let mouthEnergy = 0;
+        let currentAudio = null;
+        let currentBlobUrl = null;
+
+        function resize() {{
+          c.width = c.offsetWidth * devicePixelRatio;
+          c.height = c.offsetHeight * devicePixelRatio;
+          ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+        }}
+        window.addEventListener('resize', resize); resize();
+
+        document.getElementById('stage').addEventListener('mousemove', e => {{
+          const r = c.getBoundingClientRect();
+          mouse.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+          mouse.y = ((e.clientY - r.top) / r.height) * 2 - 1;
+        }});
+
+        function stopVoice() {{
+          if (currentAudio) {{
+            currentAudio.pause();
+            currentAudio.currentTime = 0;
+            currentAudio = null;
+          }}
+          if (currentBlobUrl) {{
+            URL.revokeObjectURL(currentBlobUrl);
+            currentBlobUrl = null;
+          }}
+          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          isSpeaking = false;
+          statePill.textContent = "IDLE • READY";
+        }}
+
+        function speakOfflineBrowserFallback() {{
+          if (!('speechSynthesis' in window)) {{
+            statePill.textContent = "VOICE UNAVAILABLE";
+            return;
+          }}
+          window.speechSynthesis.cancel();
+          const clean = SPEECH_TEXT.replace(/[*#_`]/g, ' ');
+          const hasHindi = /[\\u0900-\\u097F]/.test(clean);
+          const u = new SpeechSynthesisUtterance(clean);
+          u.lang = hasHindi ? 'hi-IN' : 'en-IN';
+          u.rate = 1.14;
+          const voices = window.speechSynthesis.getVoices() || [];
+          const picked = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(hasHindi ? 'hi' : 'en-in'))
+                      || voices.find(v => v.lang && v.lang.toLowerCase().includes('in'));
+          if (picked) u.voice = picked;
+          u.onstart = () => {{ isSpeaking = true; statePill.textContent = "🔊 OFFLINE VOICE..."; }};
+          u.onend = () => {{ isSpeaking = false; statePill.textContent = "IDLE • LISTENING"; }};
+          u.onerror = () => {{ isSpeaking = false; statePill.textContent = "CLICK SPEAK TO PLAY"; }};
+          window.speechSynthesis.speak(u);
+        }}
+
+        async function speakText() {{
+          stopVoice();
+          statePill.textContent = "⚡ SYNTHESIZING VOICE...";
+          try {{
+            const resp = await fetch(TTS_API_URL, {{
+              method: 'POST',
+              headers: {{ 'Content-Type': 'application/json' }},
+              body: JSON.stringify({{ text: SPEECH_TEXT, voice: voiceSelect.value }})
+            }});
+            if (!resp.ok) throw new Error('TTS fallback');
+            const blob = await resp.blob();
+            currentBlobUrl = URL.createObjectURL(blob);
+            currentAudio = new Audio(currentBlobUrl);
+            currentAudio.onplay = () => {{
+              isSpeaking = true;
+              statePill.textContent = "🔊 SPEAKING HD NEURAL...";
+            }};
+            currentAudio.onended = () => {{
+              isSpeaking = false;
+              statePill.textContent = "IDLE • LISTENING";
+            }};
+            currentAudio.onerror = () => {{
+              isSpeaking = false;
+              speakOfflineBrowserFallback();
+            }};
+            await currentAudio.play();
+          }} catch (err) {{
+            if (err && err.name === 'NotAllowedError') {{
+              isSpeaking = false;
+              statePill.textContent = "CLICK 🔊 SPEAK TO PLAY";
+            }} else {{
+              speakOfflineBrowserFallback();
+            }}
+          }}
+        }}
+
+        document.getElementById('speakBtn').addEventListener('click', speakText);
+        document.getElementById('stopBtn').addEventListener('click', stopVoice);
+        if (AUTO_SPEAK) {{
+          setTimeout(speakText, 50);
+        }}
+
+        let t = 0;
+        let blinkTimer = 0;
+        function drawRobot() {{
+          const W = c.offsetWidth, H = c.offsetHeight;
+          ctx.clearRect(0, 0, W, H);
+          t += 0.04;
+          blinkTimer += 1;
+
+          const cx = W * 0.50;
+          const hoverY = Math.sin(t * 0.9) * 8;
+          const cy = H * 0.37 + hoverY;
+
+          const targetEnergy = isSpeaking ? (0.45 + Math.abs(Math.sin(t * 5.2)) * 0.55) : 0.06;
+          mouthEnergy += (targetEnergy - mouthEnergy) * 0.25;
+
+          [116, 94].forEach((rad, i) => {{
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(t * (i === 0 ? 0.28 : -0.46) * (isSpeaking ? 2.2 : 1.0));
+            ctx.beginPath();
+            ctx.setLineDash(i === 0 ? [20, 12] : [10, 10]);
+            ctx.arc(0, 0, rad, 0, Math.PI * 2);
+            ctx.strokeStyle = isSpeaking
+              ? (i === 0 ? 'rgba(204, 255, 0, 0.55)' : 'rgba(255, 77, 0, 0.65)')
+              : (i === 0 ? 'rgba(204, 255, 0, 0.22)' : 'rgba(255, 255, 255, 0.14)');
+            ctx.lineWidth = isSpeaking ? 2.4 : 1.5;
+            ctx.stroke();
+            ctx.restore();
+          }});
+
+          if (isSpeaking) {{
+            for (let k = 0; k < 3; k++) {{
+              const phase = ((t * 0.8 + k * 0.33) % 1);
+              ctx.beginPath();
+              ctx.arc(cx, cy, 78 + phase * 68, 0, Math.PI * 2);
+              ctx.strokeStyle = `rgba(204, 255, 0, ${{(1 - phase) * 0.42}})`;
+              ctx.lineWidth = 2;
+              ctx.stroke();
+            }}
+          }}
+
+          ctx.fillStyle = '#1f2330';
+          ctx.fillRect(cx - 18, cy + 58, 36, 18);
+
+          const bodyGrad = ctx.createLinearGradient(cx - 72, cy + 72, cx + 72, cy + 128);
+          bodyGrad.addColorStop(0, '#232735');
+          bodyGrad.addColorStop(1, '#12141c');
+          ctx.fillStyle = bodyGrad;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(cx - 72, cy + 72, 144, 54, [24, 24, 10, 10]);
+          ctx.fill(); ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(cx, cy + 98, 12 + mouthEnergy * 4, 0, Math.PI * 2);
+          ctx.fillStyle = isSpeaking ? '#ff4d00' : '#ccff00';
+          ctx.shadowColor = isSpeaking ? '#ff4d00' : '#ccff00';
+          ctx.shadowBlur = 16;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+
+          ctx.strokeStyle = '#9ca3af';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(cx, cy - 64); ctx.lineTo(cx, cy - 88); ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(cx, cy - 92, 6 + (isSpeaking ? Math.sin(t * 7) * 2 : 0), 0, Math.PI * 2);
+          ctx.fillStyle = isSpeaking ? '#ff4d00' : '#ccff00';
+          ctx.shadowColor = isSpeaking ? '#ff4d00' : '#ccff00';
+          ctx.shadowBlur = 14;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+
+          ctx.fillStyle = '#1d212e';
+          ctx.strokeStyle = '#ccff00';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.roundRect(cx - 94, cy - 18, 14, 38, 6); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.roundRect(cx + 80, cy - 18, 14, 38, 6); ctx.fill(); ctx.stroke();
+
+          const headGrad = ctx.createLinearGradient(cx - 80, cy - 64, cx + 80, cy + 62);
+          headGrad.addColorStop(0, '#2a2f40');
+          headGrad.addColorStop(0.5, '#191c26');
+          headGrad.addColorStop(1, '#11131a');
+          ctx.fillStyle = headGrad;
+          ctx.strokeStyle = isSpeaking ? '#ccff00' : 'rgba(255, 255, 255, 0.24)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(cx - 82, cy - 64, 164, 126, 34);
+          ctx.fill(); ctx.stroke();
+
+          ctx.fillStyle = '#07080b';
+          ctx.strokeStyle = 'rgba(204, 255, 0, 0.28)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(cx - 66, cy - 46, 132, 90, 22);
+          ctx.fill(); ctx.stroke();
+
+          const isBlinking = (blinkTimer % 220) > 212;
+          const lookX = Math.max(-7, Math.min(7, mouse.x * 7));
+          const lookY = Math.max(-5, Math.min(5, mouse.y * 5));
+          const eyeCol = isSpeaking ? '#ccff00' : '#d4ff33';
+
+          [-28, 28].forEach(ox => {{
+            const ex = cx + ox + lookX;
+            const ey = cy - 16 + lookY;
+            ctx.fillStyle = eyeCol;
+            ctx.shadowColor = eyeCol;
+            ctx.shadowBlur = 14;
+            if (isBlinking) {{
+              ctx.fillRect(ex - 14, ey - 2, 28, 4);
+            }} else {{
+              ctx.beginPath();
+              ctx.roundRect(ex - 14, ey - 13, 28, 26, 10);
+              ctx.fill();
+              ctx.shadowBlur = 0;
+              ctx.fillStyle = '#07080b';
+              ctx.beginPath();
+              ctx.arc(ex + lookX * 0.4, ey + lookY * 0.4, 5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#ffffff';
+              ctx.beginPath();
+              ctx.arc(ex + lookX * 0.4 + 2, ey + lookY * 0.4 - 2, 2, 0, Math.PI * 2);
+              ctx.fill();
+            }}
+            ctx.shadowBlur = 0;
+          }});
+
+          const bars = 9;
+          const barW = 6, gap = 4;
+          const totalW = bars * barW + (bars - 1) * gap;
+          const startX = cx - totalW / 2;
+          const mouthY = cy + 20;
+
+          for (let i = 0; i < bars; i++) {{
+            const centerDist = Math.abs(i - 4);
+            const wave = isSpeaking
+              ? (0.25 + Math.abs(Math.sin(t * 7.5 + i * 0.9)) * (1.0 - centerDist * 0.14))
+              : (0.14 + Math.sin(t * 1.6 + i * 0.5) * 0.06);
+            const bh = Math.max(4, wave * 24 * (0.6 + mouthEnergy));
+            ctx.fillStyle = isSpeaking ? (centerDist < 2 ? '#ff4d00' : '#ccff00') : 'rgba(204, 255, 0, 0.55)';
+            ctx.beginPath();
+            ctx.roundRect(startX + i * (barW + gap), mouthY - bh / 2, barW, bh, 3);
+            ctx.fill();
+          }}
+
+          ctx.fillStyle = '#8b8f9c';
+          ctx.font = '700 10px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(TELEMETRY, cx, cy + 144);
+
+          requestAnimationFrame(drawRobot);
+        }}
+        drawRobot();
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html_doc, height=512)
+
+
+def build_preventive_plan(is_sick: bool, severity: str, agro: dict) -> str:
     sev_l = severity.lower()
-    patrol_state = "currently patrolling" if auto_mode else "ready for patrol"
     steps = []
     if is_sick and any(k in sev_l for k in ("severe", "high", "critical")):
-        steps.append("1. <b>Rover Action:</b> Hold rover at this plant marker until infected leaves are pruned.")
+        steps.append("1. <b>Rover &amp; Alarm:</b> SOS buzzer triggered; hold rover at this field pin until blighted leaves are removed.")
     elif is_sick:
-        steps.append(f"1. <b>Rover Action:</b> Log zone marker and continue scanning remaining rows ({patrol_state}).")
+        steps.append("1. <b>Rover &amp; Alarm:</b> Disease pin logged on 2D field map; continue row inspection.")
     else:
-        steps.append(f"1. <b>Rover Action:</b> Healthy foliage—rover ({patrol_state}) can proceed safely.")
+        steps.append("1. <b>Rover &amp; Alarm:</b> Healthy pin logged on 2D map; safe to continue automated patrol.")
 
-    if soil < 32:
-        steps.append(f"2. <b>Soil & Water:</b> Dry root zone ({soil}%). Irrigate gently at base without wetting leaves.")
-    elif soil > 75:
-        steps.append(f"2. <b>Soil & Water:</b> Saturated soil ({soil}%). Pause irrigation to prevent root & fungal rot.")
-    else:
-        steps.append(f"2. <b>Soil & Water:</b> Moisture ({soil}%) is optimal inside the 35%–70% crop range.")
-
-    if humid > 75:
-        steps.append(f"3. <b>Climate Watch:</b> High humidity ({humid:.0f}%) favors spores—improve canopy airflow.")
-    elif temp > 35:
-        steps.append(f"3. <b>Climate Watch:</b> High heat ({temp:.1f}°C)—water early morning or evening.")
-    else:
-        steps.append("3. <b>Re-Scan Schedule:</b> Capture a follow-up leaf scan in 24–48 hours.")
+    steps.append(f"2. <b>Smart Irrigation ({agro.get('irrigation_ml', 0)} mL/plant):</b> {html.escape(str(agro.get('irrigation_note', '')))}.")
+    steps.append(
+        f"3. <b>VPD &amp; Canopy Watch ({agro.get('vpd_kpa', 0)} kPa):</b> Dew point is {agro.get('dew_point_c', 0)}°C "
+        f"({html.escape(str(agro.get('wetness_label', '')))})."
+    )
     return "<br>".join(steps)
+
 
 def parse_voice_or_text_command(phrase: str, speed: int):
     p = phrase.lower().strip()
@@ -774,816 +1108,1118 @@ def parse_voice_or_text_command(phrase: str, speed: int):
 
 
 # =========================================================================
-# VIEW 1: FULL ANIMATED PROJECT LANDING PAGE
+# VIEW 1: FULL-SCROLL AGENCY-GRADE LANDING PAGE (ONLY LANDING PAGE SCOPED)
 # =========================================================================
 def render_landing_page():
     backend_up, live_preview = fetch_system_status()
     rover_up = bool(live_preview.get("robot_connected", live_preview.get("rover_connected", False))) if isinstance(live_preview, dict) else False
-    srv_badge = "FLASK AI CORE: ONLINE" if backend_up else "FLASK AI CORE: STANDBY"
+    active_llm = str(live_preview.get("active_ollama_model", "qwen3.5:4b")) if isinstance(live_preview, dict) else "qwen3.5:4b"
+    live_soil = int((live_preview.get("sensors") or {}).get("soil_moisture", 44)) if isinstance(live_preview, dict) else 44
+    live_temp = float((live_preview.get("sensors") or {}).get("temperature", 26.8)) if isinstance(live_preview, dict) else 26.8
 
-    # Top Glass Navigation Bar
-    nav_l, nav_b1, nav_b2 = st.columns([3.6, 1.1, 1.2])
-    with nav_l:
+    st.markdown("""
+<style>
+.lp-nav {
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(18, 20, 27, 0.88); backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.10); border-left: 4px solid #ccff00;
+    border-radius: 16px; padding: 13px 22px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+.lp-brand { font-family: 'Sora', sans-serif; font-size: 21px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px; }
+.lp-brand span { color: #ccff00; }
+.lp-sub { font-size: 12px; color: #8b8f9c; margin-top: 2px; }
+.lp-status {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+    padding: 6px 13px; border-radius: 999px;
+}
+.lp-sec { margin: 64px 0 26px 0; }
+.lp-kicker {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+    color: #ccff00; letter-spacing: 1.2px; text-transform: uppercase; margin-bottom: 10px;
+}
+.lp-h2 { font-family: 'Sora', sans-serif; font-size: 34px; font-weight: 800; color: #ffffff; letter-spacing: -0.9px; line-height: 1.15; margin: 0 0 12px 0; }
+.lp-h2 span { color: #ccff00; }
+.lp-h2 em { color: #ff4d00; font-style: normal; }
+.lp-lead { font-size: 15.5px; line-height: 1.72; color: #a1a6b4; max-width: 780px; }
+.lp-divider { height: 1px; background: linear-gradient(90deg, transparent, rgba(204, 255, 0, 0.28), rgba(255, 77, 0, 0.25), transparent); margin: 56px 0 10px 0; }
+.lp-split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 32px; align-items: center; margin-top: 18px; }
+.lp-story-card { background: linear-gradient(150deg, #131620 0%, #0d0f15 100%); border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 22px; padding: 30px 32px; box-shadow: 0 20px 48px rgba(0, 0, 0, 0.42); }
+.lp-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.lp-stat-box { background: #12141b; border: 1px solid rgba(255, 255, 255, 0.09); border-top: 3px solid var(--st-col, #ccff00); border-radius: 18px; padding: 22px 20px; }
+.lp-stat-num { font-family: 'Sora', sans-serif; font-size: 28px; font-weight: 800; color: #ffffff; letter-spacing: -0.6px; }
+.lp-stat-lbl { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #ccff00; margin-top: 4px; text-transform: uppercase; }
+.lp-stat-desc { font-size: 12.8px; color: #8b8f9c; margin-top: 8px; line-height: 1.5; }
+.lp-timeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 22px; }
+.lp-step { background: linear-gradient(180deg, #141720 0%, #0e1017 100%); border: 1px solid rgba(255, 255, 255, 0.09); border-top: 3px solid var(--sp-col, #ccff00); border-radius: 20px; padding: 24px 22px; }
+.lp-step-num { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; color: #0a0b0e; background: var(--sp-col, #ccff00); padding: 4px 10px; border-radius: 8px; display: inline-block; margin-bottom: 14px; }
+.lp-step-title { font-family: 'Sora', sans-serif; font-size: 18px; font-weight: 700; color: #ffffff; margin-bottom: 10px; }
+.lp-step-body { font-size: 13.5px; line-height: 1.68; color: #b4b9c7; }
+.lp-code { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #ff8552; background: rgba(255, 77, 0, 0.12); padding: 2px 7px; border-radius: 6px; }
+.lp-ws-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-top: 20px; }
+.lp-ws-card { background: #12141b; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 18px; padding: 20px 16px; }
+.lp-ws-idx { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; color: #ccff00; margin-bottom: 8px; }
+.lp-ws-name { font-family: 'Sora', sans-serif; font-size: 15px; font-weight: 700; color: #ffffff; margin-bottom: 6px; }
+.lp-ws-desc { font-size: 12.5px; line-height: 1.55; color: #9ca3af; }
+.lp-cta { margin-top: 64px; background: radial-gradient(circle at 85% 20%, rgba(255, 77, 0, 0.22) 0%, transparent 45%), radial-gradient(circle at 12% 80%, rgba(204, 255, 0, 0.16) 0%, transparent 48%), #12141b; border: 1px solid rgba(204, 255, 0, 0.34); border-radius: 26px; padding: 42px 38px; text-align: center; box-shadow: 0 24px 54px rgba(0, 0, 0, 0.52); }
+.lp-footer { margin-top: 44px; padding: 20px 8px 6px 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #717684; }
+@media (max-width: 980px) {
+    .lp-split, .lp-timeline, .lp-ws-strip, .lp-stat-grid { grid-template-columns: 1fr; }
+}
+</style>
+""", unsafe_allow_html=True)
+
+    t1, t2, t3 = st.columns([3.8, 1.0, 1.2])
+    with t1:
+        st_bg = "rgba(204,255,0,0.12)" if backend_up else "rgba(255,77,0,0.14)"
+        st_bd = "rgba(204,255,0,0.42)" if backend_up else "rgba(255,77,0,0.45)"
+        st_fg = "#ccff00" if backend_up else "#ff8552"
+        st_lbl = f"● BACKEND ONLINE • {'ROVER LINKED' if rover_up else active_llm.upper()}" if backend_up else "● BACKEND STANDBY • DEMO READY"
         st.markdown(
-            f'<div class="nav-shell" style="margin-bottom:0;">'
-            f'<div class="header-left">{svg_mini_dna_crest(34)}'
-            f'<div><div class="console-title" style="font-size:18px;">TERRAGENESIS // <span>BIO-HELIX AI</span></div>'
-            f'<div class="console-sub">Autonomous Edge AgTech Rover & Multi-Modal Plant Pathology System</div></div></div>'
-            f'<div class="sys-tag tag-live"><div class="live-beacon"></div>{srv_badge}</div>'
+            f'<div class="lp-nav">'
+            f'<div><div class="lp-brand">TERRAGENESIS <span>// OS</span></div>'
+            f'<div class="lp-sub">Autonomous Edge AgTech Rover • Multi-Modal Vision • Talking AI Agronomist</div></div>'
+            f'<div class="lp-status" style="background:{st_bg};border:1px solid {st_bd};color:{st_fg};">{html.escape(st_lbl)}</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
-    with nav_b1:
-        st.markdown('<div style="height:8px;"></div>', unsafe_allow_html=True)
-        if st.button("🔐 Operator Login", key="nav_login_btn"):
+    with t2:
+        st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
+        if st.button("🔐 Operator Login", key="land_login", type="secondary"):
             st.session_state["active_page"] = "login"
             st.rerun()
-    with nav_b2:
-        st.markdown('<div style="height:8px;"></div>', unsafe_allow_html=True)
-        if st.button("🚀 Launch Console", key="nav_console_btn"):
+    with t3:
+        st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
+        if st.button("⚡ Launch OS Studio", key="land_open", type="primary"):
             st.session_state["authenticated"] = True
-            st.session_state["operator_name"] = "Guest Evaluator"
-            st.session_state["operator_role"] = "Live Demo Session"
+            st.session_state["operator_name"] = "Viva Commander"
             st.session_state["active_page"] = "dashboard"
             st.rerun()
 
-    st.markdown('<div style="height:12px;"></div>', unsafe_allow_html=True)
+    st.markdown('<div style="height:14px;"></div>', unsafe_allow_html=True)
 
-    # Hero Showcase Section
-    h_left, h_right = st.columns([1.45, 1.05], gap="large")
-    with h_left:
-        st.markdown(
-            '<div class="hero-box">'
-            '<div class="hero-eyebrow">🌱 100% EDGE-LOCAL • ZERO CLOUD API • DUAL-ESP32 ARCHITECTURE</div>'
-            '<div class="hero-h1">Autonomous Crop Intelligence, From <span>Root Soil to Cellular Lesion</span></div>'
-            '<div class="hero-lead">'
-            '<b>TERRAGENESIS AI (AGRIBOT)</b> is an end-to-end autonomous agricultural rover and local multi-modal AI studio. '
-            'Equipped with ultrasonic radar obstacle avoidance, a servo-actuated soil moisture dipper, micro-climate sensors, '
-            'and an ESP32-CAM vision module, it inspects crops row-by-row and fuses computer vision with telemetry to diagnose '
-            'plant stress and fungal outbreaks offline in real time.'
-            '</div>'
-            '<div class="hero-pills">'
-            '<span class="hero-chip">ESP32 DevKit + ESP32-CAM</span>'
-            '<span class="hero-chip">OpenCV Grad-CAM Attention</span>'
-            '<span class="hero-chip">Random Forest Sensor Fusion</span>'
-            '<span class="hero-chip">Local Ollama qwen2.5:1.5b</span>'
-            '<span class="hero-chip">Closed-Loop Rover Alerting</span>'
-            '</div>'
-            '</div>',
-            unsafe_allow_html=True,
-        )
-        cta1, cta2, cta3 = st.columns([1.2, 1.3, 1.2])
-        with cta1:
-            if st.button("🔐 Sign In to Console", key="hero_login"):
-                st.session_state["active_page"] = "login"
-                st.rerun()
-        with cta2:
-            if st.button("⚡ Instant Demo / Viva Mode", key="hero_demo"):
-                st.session_state["authenticated"] = True
-                st.session_state["operator_name"] = "Viva Evaluator"
-                st.session_state["operator_role"] = "Full Command Access"
-                st.session_state["active_page"] = "dashboard"
-                st.rerun()
-        with cta3:
-            st.markdown(
-                f'<div class="mission-pill {"m-green" if rover_up else "m-sky"}" style="height:41px;">'
-                f'{"🟢 Rover Linked Live" if rover_up else "📡 Ready for Rover & Uploads"}'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
+    hero_html = """
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', system-ui, sans-serif; }
+      body { background: transparent; overflow: hidden; }
+      .hero {
+        position: relative; width: 100%; height: 455px; border-radius: 26px; overflow: hidden;
+        background: radial-gradient(circle at 76% 46%, #1e2230 0%, #0d0f15 58%, #07080b 100%);
+        border: 1px solid rgba(204, 255, 0, 0.28);
+        box-shadow: 0 28px 64px rgba(0, 0, 0, 0.62);
+      }
+      canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .inner {
+        position: relative; z-index: 2; height: 100%; padding: 44px 48px;
+        display: flex; flex-direction: column; justify-content: space-between;
+        pointer-events: none;
+      }
+      .top-copy { max-width: 60%; }
+      .badge {
+        display: inline-flex; align-items: center; gap: 9px;
+        background: rgba(204, 255, 0, 0.11); border: 1px solid rgba(204, 255, 0, 0.45);
+        color: #ccff00; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+        padding: 6px 15px; border-radius: 999px; margin-bottom: 18px; letter-spacing: 0.8px;
+      }
+      h1 {
+        font-family: 'Sora', sans-serif; font-size: 46px; font-weight: 800;
+        line-height: 1.08; letter-spacing: -1.3px; color: #ffffff; margin-bottom: 16px;
+      }
+      h1 span { color: #ccff00; }
+      h1 em { color: #ff4d00; font-style: normal; }
+      .desc { font-size: 15.5px; line-height: 1.68; color: #c4c9d6; max-width: 600px; }
+      .hud-strip { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+      .mini-cards { display: flex; gap: 10px; flex-wrap: wrap; }
+      .mcard {
+        background: rgba(10, 11, 14, 0.78); backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px;
+        padding: 9px 14px;
+      }
+      .mk { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: #8b8f9c; text-transform: uppercase; }
+      .mv { font-family: 'Sora', sans-serif; font-size: 14px; font-weight: 700; color: #ffffff; margin-top: 2px; }
+      .mv b { color: #ccff00; }
+    </style>
+    </head>
+    <body>
+      <div class="hero" id="hBox">
+        <canvas id="hCan"></canvas>
+        <div class="inner">
+          <div class="top-copy">
+            <div class="badge">⚡ AGRIBOT AI // DUAL-ESP32 + LOCAL QWEN3.5:4B + LIVE VISION</div>
+            <h1>Autonomous Field <span>Robotics</span> &amp; Talking <em>AI Agronomy</em></h1>
+            <p class="desc">An end-to-end agricultural rover that navigates crop rows autonomously, probes root soil &amp; micro-climate, maps 2D leaf pathology pins, and speaks real-time treatment plans completely offline.</p>
+          </div>
+          <div class="hud-strip">
+            <div class="mini-cards">
+              <div class="mcard"><div class="mk">LIVE SOIL / TEMP</div><div class="mv"><b>__SOIL__%</b> · __TEMP__°C</div></div>
+              <div class="mcard"><div class="mk">LOCAL AI BRAIN</div><div class="mv"><b>__MODEL__</b> + RF + CV</div></div>
+              <div class="mcard"><div class="mk">ROVER AP</div><div class="mv"><b>192.168.4.1</b> Direct</div></div>
+              <div class="mcard"><div class="mk">OS ARCHITECTURE</div><div class="mv"><b>5</b> Clean Modules</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <script>
+        const c = document.getElementById('hCan');
+        const ctx = c.getContext('2d');
+        function resize() {
+          c.width = c.offsetWidth * devicePixelRatio;
+          c.height = c.offsetHeight * devicePixelRatio;
+          ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+        }
+        window.addEventListener('resize', resize); resize();
 
-    with h_right:
-        dna_preview = build_botanical_dna_helix_svg(True, False, 48, 26.5, 64.0)
-        st.markdown(
-            f'<div class="showcase-card">'
-            f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
-            f'<span style="font-family:\'JetBrains Mono\',monospace;font-size:11px;font-weight:800;color:#4ade80;">LIVE BIO-HELIX FUSION ENGINE</span>'
-            f'<span style="font-family:\'JetBrains Mono\',monospace;font-size:10.5px;color:#38bdf8;">STRAND A + B SYNC</span>'
-            f'</div>'
-            f'{dna_preview}'
-            f'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;text-align:center;">'
-            f'<div class="act-cell" style="justify-content:center;"><span class="act-v">CV + ML + LLM</span></div>'
-            f'<div class="act-cell" style="justify-content:center;"><span class="act-v" style="color:#fbbf24;">25cm FAILSAFE</span></div>'
-            f'<div class="act-cell" style="justify-content:center;"><span class="act-v" style="color:#38bdf8;">CSV AUDIT</span></div>'
-            f'</div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
+        let t = 0;
+        function draw() {
+          const W = c.offsetWidth, H = c.offsetHeight;
+          ctx.clearRect(0, 0, W, H);
+          t += 0.026;
 
-    # End-to-End 4-Phase Workflow Section
-    mod_header("ARCH-01", "END-TO-END AUTONOMOUS SYSTEM WORKFLOW", "HOW HARDWARE, TELEMETRY & LOCAL AI WORK TOGETHER")
-    w1, w2, w3, w4 = st.columns(4, gap="medium")
-    phases = [
-        ("PHASE 01", "Autonomous Patrol & Radar", "#22c55e",
-         "4WD L298N chassis navigates crop rows via a non-blocking millis() state machine. HC-SR04 sonar on a D25 servo scans 155° Left & 25° Right to steer clear of obstacles or execute dead-end U-turns."),
-        ("PHASE 02", "Soil & Micro-Climate Probing", "#f59e0b",
-         "At crop stations, the D13 servo dips a capacitive probe (D34) into root soil while a custom WDT-safe DHT11 driver (D4) measures ambient temperature and relative humidity."),
-        ("PHASE 03", "ESP32-CAM Leaf Acquisition", "#38bdf8",
-         "ESP32-CAM polls the local Flask server over Wi-Fi, captures high-clarity leaf macro images on station trigger or manual command, and streams frames directly to the local AI pipeline."),
-        ("PHASE 04", "3-Stage Multi-Modal AI Brain", "#a855f7",
-         "OpenCV segments healthy vs. lesion tissue & generates Grad-CAM maps, Random Forest fuses vision + sensor data, and local Ollama (qwen2.5:1.5b) writes treatment steps—pausing the rover on severe blight."),
-    ]
-    for col, (p_num, p_title, p_col, p_desc) in zip((w1, w2, w3, w4), phases):
-        with col:
-            st.markdown(
-                f'<div class="feat-card" style="--top-c:{p_col};">'
-                f'<div class="feat-num">{p_num}</div>'
-                f'<div class="feat-title">{p_title}</div>'
-                f'<div class="feat-desc">{p_desc}</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
+          const cx = W * 0.80, cy = H * 0.47;
+          [148, 114, 78].forEach((rad, idx) => {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(t * (idx % 2 === 0 ? 0.32 : -0.50));
+            ctx.beginPath();
+            ctx.setLineDash(idx === 0 ? [24, 14] : [12, 10]);
+            ctx.arc(0, 0, rad, 0, Math.PI * 2);
+            ctx.strokeStyle = idx === 0 ? 'rgba(204, 255, 0, 0.30)' : 'rgba(255, 77, 0, 0.38)';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+            ctx.restore();
+          });
 
-    st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
+          for (let i = 0; i < 18; i++) {
+            const y = 44 + (i / 17) * (H - 110);
+            const ph = t + i * 0.42;
+            const sx = Math.sin(ph), cz = Math.cos(ph);
+            const x1 = cx + sx * 68, x2 = cx - sx * 68;
+            ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'; ctx.lineWidth = 1.5; ctx.stroke();
+            ctx.beginPath(); ctx.arc(x1, y, Math.max(2.5, 5.2 + cz * 2.1), 0, Math.PI * 2);
+            ctx.fillStyle = '#ccff00'; ctx.fill();
+            ctx.beginPath(); ctx.arc(x2, y, Math.max(2.5, 5.2 - cz * 2.1), 0, Math.PI * 2);
+            ctx.fillStyle = '#ff4d00'; ctx.fill();
+          }
+          requestAnimationFrame(draw);
+        }
+        draw();
+      </script>
+    </body>
+    </html>
+    """
+    hero_html = (
+        hero_html
+        .replace("__SOIL__", str(live_soil))
+        .replace("__TEMP__", f"{live_temp:.1f}")
+        .replace("__MODEL__", html.escape(active_llm))
+    )
+    components.html(hero_html, height=465)
 
-    # Complete Hardware & Software Architecture Matrix
-    mod_header("ARCH-02", "COMPLETE HARDWARE PINOUT & LOCAL AI STACK", "VERIFIED ENGINEERING SPECIFICATIONS")
-    hw1, hw2, hw3 = st.columns(3, gap="medium")
-    with hw1:
-        st.markdown(
-            '<div class="hw-spec-card">'
-            '<div class="hw-spec-head">🤖 Edge Rover Controller (ESP32 DevKit)</div>'
-            '<div class="hw-spec-list">'
-            '• <b>4WD Motor Drive:</b> L298N Dual H-Bridge (ENA D32, ENB D33, IN1–IN4 D26/D27/D14/D16)<br>'
-            '• <b>Ultrasonic Radar:</b> HC-SR04 (Trig D18, Echo D19) + D25 Turret Servo<br>'
-            '• <b>Soil & Climate:</b> Capacitive Soil ADC (D34), D13 Dipper Servo, DHT11 (D4)<br>'
-            '• <b>Alerts & Network:</b> Smart 3-Beep Buzzer (D5), Wi-Fi STA + AGRIBOT_ROVER AP fallback'
-            '</div></div>',
-            unsafe_allow_html=True,
-        )
-    with hw2:
-        st.markdown(
-            '<div class="hw-spec-card">'
-            '<div class="hw-spec-head" style="color:#38bdf8;">📸 Vision & Local Inference Backend</div>'
-            '<div class="hw-spec-list">'
-            '• <b>Camera Node:</b> ESP32-CAM (AI-Thinker) wireless trigger & JPEG upload<br>'
-            '• <b>API & Discovery:</b> Multi-threaded Flask Server (Port 5000) with auto subnet rover scan<br>'
-            '• <b>Computer Vision:</b> OpenCV HSV leaf tissue segmentation + Grad-CAM attention heatmap<br>'
-            '• <b>Sensor-Fusion ML:</b> Scikit-Learn Random Forest classifier + Local Ollama LLM'
-            '</div></div>',
-            unsafe_allow_html=True,
-        )
-    with hw3:
-        st.markdown(
-            '<div class="hw-spec-card">'
-            '<div class="hw-spec-head" style="color:#fbbf24;">📊 Operator Studio & Safety Loops</div>'
-            '<div class="hw-spec-list">'
-            '• <b>Live Digital Twin:</b> Real-time SVG 4WD wheel rotation, radar angle & soil arm telemetry<br>'
-            '• <b>Closed-Loop Protection:</b> Automatic rover halt & buzzer alert on severe fungal detection<br>'
-            '• <b>Offline Resilience:</b> Demo sensor override sliders for laboratory & viva testing<br>'
-            '• <b>Field Reporting:</b> Timestamped session pathology log with 1-click CSV export'
-            '</div></div>',
-            unsafe_allow_html=True,
-        )
+    st.markdown(
+        '<div class="ticker-shell"><div class="ticker-track">'
+        '<span>ESP32 DEVKIT 4WD ROVER</span><span class="ticker-sep">//</span>'
+        '<span>HC-SR04 RADAR AVOIDANCE</span><span class="ticker-sep">//</span>'
+        '<span>ESP32-CAM LIVE VIEWFINDER</span><span class="ticker-sep">//</span>'
+        '<span>QWEN3.5:4B LOCAL OLLAMA</span><span class="ticker-sep">//</span>'
+        '<span>TERRA-BOT TALKING AI ROBOT</span><span class="ticker-sep">//</span>'
+        '<span>2D DEAD-RECKONING PIN MAP</span><span class="ticker-sep">//</span>'
+        '<span>ESP32 DEVKIT 4WD ROVER</span><span class="ticker-sep">//</span>'
+        '<span>HC-SR04 RADAR AVOIDANCE</span>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
 
-    # Bottom Call-To-Action Strip
-    cta_l, cta_r = st.columns([3.3, 1.3])
-    with cta_l:
-        st.markdown(
-            '<div class="cta-footer" style="margin-top:14px;">'
-            '<div><div style="font-size:17px;font-weight:800;color:#ffffff;">Ready to Control the Rover or Scan Leaf Samples?</div>'
-            '<div style="font-size:13px;color:#94a3b8;margin-top:2px;">Sign in via the Operator Gate or jump directly into the live Bio-Helix Command Console.</div></div>'
-            '<div style="font-family:\'JetBrains Mono\',monospace;font-size:11.5px;color:#4ade80;">PORT 5000 API • PORT 8501 STUDIO</div>'
-            '</div>',
-            unsafe_allow_html=True,
-        )
-    with cta_r:
-        st.markdown('<div style="height:22px;"></div>', unsafe_allow_html=True)
-        if st.button("🔐 Proceed to Operator Login →", key="footer_login"):
+    st.markdown(
+        '<div class="lp-sec">'
+        '<div class="lp-kicker">05 // MODULAR OS ARCHITECTURE</div>'
+        '<div class="lp-h2">Five Dedicated Workspaces — <span>Zero Screen Clutter</span></div>'
+        '<div class="lp-lead">Inside Volt-Carbon OS, every subsystem lives in its own focused screen navigated through the sleek left Sidebar OS Dock.</div>'
+        '</div>'
+        '<div class="lp-ws-strip">'
+        '<div class="lp-ws-card"><div class="lp-ws-idx">MODULE 01</div><div class="lp-ws-name">📡 Sensors &amp; Agronomy</div><div class="lp-ws-desc">4 radial ESP32 gauges, VPD, Dew Point, Irrigation dose &amp; live pin register table.</div></div>'
+        '<div class="lp-ws-card"><div class="lp-ws-idx">MODULE 02</div><div class="lp-ws-name">🎮 Rover Pilot &amp; 2D Map</div><div class="lp-ws-desc">4WD drive pad, PWM slider, voice control, D5 audio pads &amp; 60fps 2D pin map.</div></div>'
+        '<div class="lp-ws-card"><div class="lp-ws-idx">MODULE 03</div><div class="lp-ws-name">🔬 Leaf Scan &amp; Pathology</div><div class="lp-ws-desc">Live ESP32-CAM viewfinder, 1-tap snap, Grad-CAM map, RF probabilities &amp; care plan.</div></div>'
+        '<div class="lp-ws-card"><div class="lp-ws-idx">MODULE 04</div><div class="lp-ws-name">🤖 Talking AI Robot</div><div class="lp-ws-desc">Animated speaking TERRA-BOT with Ollama qwen3.5:4b + live web/weather mode.</div></div>'
+        '<div class="lp-ws-card"><div class="lp-ws-idx">MODULE 05</div><div class="lp-ws-name">📋 Logs &amp; Certificate</div><div class="lp-ws-desc">Session KPIs, field audit dataframe, CSV export &amp; printable HTML/PDF certificate.</div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        '<div class="lp-cta">'
+        '<div style="font-family:\'JetBrains Mono\',monospace;font-size:11px;font-weight:700;color:#ccff00;letter-spacing:1.2px;margin-bottom:10px;">READY FOR DEPLOYMENT // PORT 5000 + PORT 8501</div>'
+        '<div style="font-family:\'Sora\',sans-serif;font-size:32px;font-weight:800;color:#ffffff;letter-spacing:-0.8px;margin-bottom:10px;">Take Command of <span style="color:#ccff00;">AGRIBOT</span> &amp; Talk to <span style="color:#ff4d00;">TERRA-BOT</span></div>'
+        '<div style="font-size:14.8px;color:#b4b9c7;max-width:620px;margin:0 auto;">Authenticate via the Operator Access Gate or jump straight into the 5-workspace Volt-Carbon OS Studio for live rover control, leaf pathology, and voice AI.</div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    st.markdown('<div style="height:16px;"></div>', unsafe_allow_html=True)
+    _, cta1, cta2, _ = st.columns([1.1, 1.35, 1.15, 1.1], gap="medium")
+    with cta1:
+        if st.button("⚡ Launch Volt-Carbon OS Studio", key="land_cta_open", type="primary"):
+            st.session_state["authenticated"] = True
+            st.session_state["operator_name"] = "Viva Commander"
+            st.session_state["active_page"] = "dashboard"
+            st.rerun()
+    with cta2:
+        if st.button("🔐 Operator Login Gate", key="land_cta_login", type="secondary"):
             st.session_state["active_page"] = "login"
             st.rerun()
 
+    st.markdown(
+        '<div class="lp-footer">'
+        '<div>TERRAGENESIS AI (AGRIBOT) // VOLT-CARBON OS</div>'
+        '<div>DUAL-ESP32 • OPENCV GRAD-CAM • RANDOM FOREST • OLLAMA QWEN3.5:4B</div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
 
 # =========================================================================
-# VIEW 2: ANIMATED OPERATOR LOGIN PAGE
+# VIEW 2: FULL-BLEED OPERATOR LOGIN GATE
 # =========================================================================
 def render_login_page():
     backend_up, _ = fetch_system_status()
+    _, mid, _ = st.columns([1.05, 1.25, 1.05])
 
-    _, center_col, _ = st.columns([1.05, 1.15, 1.05])
-    with center_col:
-        st.markdown(
-            f'<div class="login-shell">'
-            f'<div style="text-align:center;">{svg_mini_dna_crest(54)}</div>'
-            f'<div class="login-title">TERRAGENESIS // Operator Access Gate</div>'
-            f'<div class="login-sub">Authenticate to unlock live ESP32 rover actuation & 3-Stage Local AI diagnostics</div>'
-            f'<div class="cred-hint">'
-            f'Demo Operator ID: <b>operator@terragenesis.ai</b> &nbsp;|&nbsp; Access Key: <b>agribot2026</b>'
-            f'</div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-
-        with st.form("operator_login_form", clear_on_submit=False):
-            op_id = st.text_input("Operator ID or Email", value="operator@terragenesis.ai", placeholder="Enter your name or email")
-            op_pass = st.text_input("Access Passkey", value="agribot2026", type="password", placeholder="Enter passkey (min 4 chars)")
-            op_role = st.selectbox(
-                "Console Session Role",
-                ["Field Rover Operator", "Lead Plant Pathologist", "Viva / Project Evaluator"],
-            )
-            sub_col1, sub_col2 = st.columns(2)
-            with sub_col1:
-                submitted = st.form_submit_button("🔓 Authenticate & Enter")
-            with sub_col2:
-                instant_demo = st.form_submit_button("⚡ 1-Click Demo Bypass")
-
-            if submitted:
-                clean_id = op_id.strip()
-                if len(clean_id) >= 2 and len(op_pass.strip()) >= 4:
-                    display_name = clean_id.split("@")[0].replace(".", " ").title()
-                    st.session_state["authenticated"] = True
-                    st.session_state["operator_name"] = display_name
-                    st.session_state["operator_role"] = op_role
-                    st.session_state["active_page"] = "dashboard"
-                    st.session_state["scan_notice"] = f"Welcome, {display_name}! Command Console unlocked."
-                    st.rerun()
-                else:
-                    st.error("Please enter a valid Operator ID and at least a 4-character passkey.")
-
-            if instant_demo:
-                st.session_state["authenticated"] = True
-                st.session_state["operator_name"] = "Demo Operator"
-                st.session_state["operator_role"] = op_role
-                st.session_state["active_page"] = "dashboard"
-                st.session_state["scan_notice"] = "Instant Demo Session Active!"
-                st.rerun()
-
-        b_back, b_stat = st.columns([1, 1.35])
-        with b_back:
-            if st.button("← Back to Overview", key="login_back_btn"):
-                st.session_state["active_page"] = "landing"
-                st.rerun()
-        with b_stat:
+    with mid:
+        st.markdown('<div style="height:28px;"></div>', unsafe_allow_html=True)
+        with st.container(border=True):
             st.markdown(
-                f'<div class="mission-pill {"m-green" if backend_up else "m-amber"}" style="height:41px;font-size:11.5px;">'
-                f'{"🟢 Flask Backend Connected" if backend_up else "🟡 Start backend/app.py for Live AI"}'
-                f'</div>',
+                '<div style="text-align:center;margin-bottom:14px;">'
+                '<div style="font-size:40px;">⚡</div>'
+                '<div style="font-family:\'Sora\',sans-serif;font-size:24px;font-weight:800;color:#ffffff;">TERRAGENESIS // ACCESS GATE</div>'
+                '<div style="font-size:13px;color:#8b8f9c;margin-top:4px;">Authenticate to enter the Volt-Carbon Sidebar OS</div>'
+                '<div style="background:rgba(204,255,0,0.10);border:1px solid rgba(204,255,0,0.34);border-radius:10px;padding:8px 12px;'
+                'font-family:\'JetBrains Mono\',monospace;font-size:11px;color:#ccff00;margin-top:10px;">'
+                'Demo ID: <b>operator@terragenesis.ai</b> | Passkey: <b>agribot2026</b>'
+                '</div></div>',
                 unsafe_allow_html=True,
             )
 
+            with st.form("volt_auth_form"):
+                op_id = st.text_input("Operator ID / Email", value="operator@terragenesis.ai")
+                op_pass = st.text_input("Access Passkey", value="agribot2026", type="password")
+                op_role = st.selectbox("Unit Role", ["Field Rover Commander", "Plant Pathologist", "Viva Evaluator"])
+                b1, b2 = st.columns(2)
+                with b1:
+                    ok = st.form_submit_button("🔓 Authenticate")
+                with b2:
+                    demo = st.form_submit_button("⚡ 1-Click Demo")
+
+                if ok:
+                    if len(op_id.strip()) >= 2 and len(op_pass.strip()) >= 4:
+                        st.session_state["authenticated"] = True
+                        st.session_state["operator_name"] = op_id.split("@")[0].replace(".", " ").title()
+                        st.session_state["operator_role"] = op_role
+                        st.session_state["active_page"] = "dashboard"
+                        st.rerun()
+                    else:
+                        st.error("Enter a valid Operator ID and at least a 4-character passkey.")
+
+                if demo:
+                    st.session_state["authenticated"] = True
+                    st.session_state["operator_name"] = "Viva Commander"
+                    st.session_state["operator_role"] = op_role
+                    st.session_state["active_page"] = "dashboard"
+                    st.rerun()
+
+            c1, c2 = st.columns([1, 1.4])
+            with c1:
+                if st.button("← Overview", key="login_back", type="secondary"):
+                    st.session_state["active_page"] = "landing"
+                    st.rerun()
+            with c2:
+                st.markdown(
+                    f'<div class="sb-status {"sbs-ok" if backend_up else "sbs-warn"}" style="height:43px;justify-content:center;margin:0;">'
+                    f'{"🟢 FLASK BACKEND ONLINE" if backend_up else "🟡 START backend/app.py"}'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+
 
 # =========================================================================
-# VIEW 3: FULL BIO-HELIX COMMAND CONSOLE DASHBOARD
+# VIEW 3: VOLT-CARBON SIDEBAR OS (STRICTLY 1 DEDICATED MODULE PER SCREEN)
 # =========================================================================
 def render_dashboard_page():
     if st.session_state.get("scan_notice"):
-        st.toast(st.session_state.pop("scan_notice"), icon="✅")
+        st.toast(st.session_state.pop("scan_notice"), icon="⚡")
 
     backend_online, state = fetch_system_status()
     if not backend_online or not isinstance(state, dict):
         st.markdown(
-            '<div class="mission-pill m-rose" style="height:auto;padding:18px;">'
+            '<div class="sb-status sbs-alert" style="padding:18px;justify-content:center;">'
             '⚠️ Backend Offline — Run <code>python backend/app.py</code> in your VS Code terminal.'
             '</div>',
             unsafe_allow_html=True,
         )
-        nav_fix1, nav_fix2, _ = st.columns([1, 1, 3])
-        with nav_fix1:
-            if st.button("🏠 Overview Page", key="offline_home"):
+        c1, c2, _ = st.columns([1, 1, 3])
+        with c1:
+            if st.button("🏠 Overview", key="off_home"):
                 st.session_state["active_page"] = "landing"
                 st.rerun()
-        with nav_fix2:
-            if st.button("🔄 Retry Connection", key="offline_retry"):
+        with c2:
+            if st.button("🔄 Retry", key="off_retry", type="primary"):
                 st.rerun()
         time.sleep(2)
         st.rerun()
         st.stop()
 
     robot_connected = bool(state.get("robot_connected", state.get("rover_connected", False)))
-    active_endpoint = str(state.get("active_endpoint") or state.get("rover_ip") or "Scanning subnet...")
+    active_endpoint = str(state.get("active_endpoint") or state.get("rover_ip") or "192.168.4.1")
     rover_mode = str(state.get("mode", "OFFLINE"))
     auto_stage = str(state.get("auto_stage", "MANUAL READY"))
     autonomous_mode = bool(state.get("autonomous_mode", False))
-    auto_station_ready = bool(state.get("auto_station_ready", False))
     disease_alert = bool(state.get("disease_alert", False))
     sensors = state.get("sensors") or {}
     movement = state.get("movement") or {}
     camera_state = state.get("camera") or {}
     prediction = state.get("prediction") or state.get("latest_diagnosis")
     scan_history = state.get("scan_history") or []
+    agronomy = state.get("agronomy") or {}
+    pose = state.get("pose") or {"x_cm": 0.0, "y_cm": 0.0, "heading_deg": 90.0, "total_dist_cm": 0.0}
+    trajectory = state.get("trajectory") or []
+    field_pins = state.get("field_pins") or []
+    copilot_chat = state.get("copilot_chat") or []
 
-    soil = int(sensors.get("soil_moisture", state.get("soil_moisture", 42)))
-    temp = float(sensors.get("temperature", state.get("temperature", 26.5)))
-    hum = float(sensors.get("humidity", state.get("humidity", 64.0)))
+    soil = int(sensors.get("soil_moisture", state.get("soil_moisture", 44)))
+    temp = float(sensors.get("temperature", state.get("temperature", 26.8)))
+    hum = float(sensors.get("humidity", state.get("humidity", 63.0)))
     dist = float(sensors.get("distance_cm", state.get("distance_cm", 999.0)))
     obstacle = bool(sensors.get("obstacle", state.get("obstacle", False)))
-    updated_at = str(sensors.get("updated_at", state.get("last_sensor_time") or "Standby"))
+    updated_at = str(sensors.get("updated_at", state.get("last_sensor_time") or "Live"))
     active_cmd = str(movement.get("command", state.get("command", "stop"))).lower()
     active_speed = int(movement.get("speed", state.get("speed", 235)))
     soil_servo_deg = int(state.get("soil_servo_deg", 10))
     radar_servo_deg = int(state.get("radar_servo_deg", 90))
-    cam_trigger_pending = bool(camera_state.get("trigger_pending", state.get("camera_trigger", False)))
+    last_audio = str(state.get("last_audio", "NONE"))
+    op_name = html.escape(str(st.session_state.get("operator_name", "Commander")))
+    cur_ws = st.session_state.get("workspace_id", "sensors")
 
-    op_name = html.escape(str(st.session_state.get("operator_name", "Operator")))
-    link_label = f"ROVER ONLINE • {html.escape(active_endpoint)}" if robot_connected else "DEMO STANDBY • SEARCHING ROVER"
-
-    # Top Console Bar + Quick Page Switchers
-    top_banner, top_home, top_logout = st.columns([4.4, 0.8, 0.8])
-    with top_banner:
+    # =====================================================================
+    # LEFT SIDEBAR OS DOCK
+    # =====================================================================
+    with st.sidebar:
         st.markdown(
-            f'<div class="console-header" style="margin-bottom:0;">'
-            f'<div class="header-left">{svg_mini_dna_crest(34)}'
-            f'<div>'
-            f'<div class="console-title">TERRAGENESIS // <span>BIO-HELIX COMMAND CONSOLE</span></div>'
-            f'<div class="console-sub">Edge Telemetry • Grad-CAM Vision • Random Forest Fusion • Local Agronomist AI</div>'
-            f'</div></div>'
-            f'<div class="header-right">'
-            f'<div class="sys-tag tag-op">👤 {op_name}</div>'
-            f'<div class="sys-tag tag-net">NET: {html.escape(rover_mode)} · {html.escape(updated_at)}</div>'
-            f'<div class="sys-tag tag-live"><div class="live-beacon"></div>{link_label}</div>'
-            f'</div>'
+            f'<div class="sb-brand">'
+            f'<div class="sb-title">TERRA<span>GENESIS</span></div>'
+            f'<div class="sb-sub">VOLT-CARBON OS • {op_name.upper()}</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
-    with top_home:
-        st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
-        if st.button("🏠 Overview", key="dash_home_btn"):
-            st.session_state["active_page"] = "landing"
-            st.rerun()
-    with top_logout:
-        st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
-        if st.button("🚪 Logout", key="dash_logout_btn"):
-            st.session_state["authenticated"] = False
-            st.session_state["active_page"] = "login"
-            st.rerun()
 
-    st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
-
-    # =========================================================================
-    # [ 00 ] MISSION & ROVER MODE BAR
-    # =========================================================================
-    mod_header("00", "MISSION CONTROL & ROVER SAFETY BAR", "LIVE MODE • AUTO-PATROL • EMERGENCY STOP")
-    m1, m2, m3, m4 = st.columns([1.7, 2.0, 1.25, 1.05])
-    with m1:
-        if robot_connected:
-            st.markdown(f'<div class="mission-pill m-green">🟢 ESP32 DevKit Linked ({html.escape(active_endpoint)})</div>', unsafe_allow_html=True)
-        else:
-            st.markdown('<div class="mission-pill m-amber">🟡 Rover Standby — Demo Overrides Ready</div>', unsafe_allow_html=True)
-    with m2:
         if disease_alert:
-            st.markdown('<div class="mission-pill m-rose">🚨 Severe Leaf Infection — Rover Alerted</div>', unsafe_allow_html=True)
+            st.markdown('<div class="sb-status sbs-alert">🚨 BLIGHT ALERT ACTIVE</div>', unsafe_allow_html=True)
         elif obstacle:
-            st.markdown(f'<div class="mission-pill m-rose">🛑 Obstacle at {dist:.0f} cm — Edge Stop Active</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="sb-status sbs-alert">🛑 OBSTACLE ({dist:.0f} cm)</div>', unsafe_allow_html=True)
+        elif robot_connected:
+            st.markdown(f'<div class="sb-status sbs-ok"><span class="v-dot"></span>LINKED • {html.escape(active_endpoint)}</div>', unsafe_allow_html=True)
         else:
-            st.markdown(f'<div class="mission-pill m-sky">🧭 {html.escape(auto_stage)} · Drive: {html.escape(active_cmd.upper())}</div>', unsafe_allow_html=True)
-    with m3:
+            st.markdown('<div class="sb-status sbs-warn">● STANDBY • LINK 192.168.4.1</div>', unsafe_allow_html=True)
+
+        st.markdown('<div class="sb-group-lbl">Workspaces</div>', unsafe_allow_html=True)
+        ws_menu = [
+            ("sensors",   "01 // Sensors & Agronomy"),
+            ("control",   "02 // Rover Pilot & 2D Map"),
+            ("pathology", "03 // Leaf Scan & Pathology"),
+            ("copilot",   "04 // Talking AI Robot"),
+            ("logs",      "05 // Logs & Certificate"),
+        ]
+        for ws_key, ws_lbl in ws_menu:
+            btn_t = "primary" if cur_ws == ws_key else "secondary"
+            if st.button(ws_lbl, key=f"sb_nav_{ws_key}", type=btn_t):
+                st.session_state["workspace_id"] = ws_key
+                st.session_state["cam_live_open"] = False
+                st.rerun()
+
+        st.markdown('<div class="sb-group-lbl">Rover Connection &amp; Safety</div>', unsafe_allow_html=True)
+        sb_ip = st.text_input("Rover IP", value="192.168.4.1", label_visibility="collapsed", key="sb_ip_in")
+        lc1, lc2 = st.columns(2)
+        with lc1:
+            if st.button("🔗 Link", key="sb_link_btn", type="secondary"):
+                target_ip = sb_ip.strip() or "192.168.4.1"
+                ok, info = link_rover_ip_manual(target_ip)
+                st.toast(f"Linked {target_ip}!" if ok else f"Unreachable: {info.get('message', '')}", icon="⚡" if ok else "⚠️")
+                if ok:
+                    st.rerun()
+        with lc2:
+            if st.button("🛑 STOP", key="sb_estop", type="secondary"):
+                set_autonomous_mode(False)
+                send_move_command("stop", 0)
+                st.rerun()
+
         if autonomous_mode:
-            if st.button("⏸️ Pause Auto-Patrol", key="btn_auto_off"):
+            if st.button("⏸️ Pause Auto-Patrol", key="sb_auto_off", type="primary"):
                 set_autonomous_mode(False)
                 st.rerun()
         else:
-            if st.button("🤖 Start Auto-Patrol", key="btn_auto_on"):
+            if st.button("🤖 Start Auto-Patrol", key="sb_auto_on", type="secondary"):
                 set_autonomous_mode(True)
                 st.rerun()
-    with m4:
-        if st.button("🛑 E-STOP", key="estop_top"):
-            set_autonomous_mode(False)
-            send_move_command("stop", 0)
-            st.rerun()
 
-    # =========================================================================
-    # [ 01 ] 4-CHANNEL EDGE TELEMETRY MATRIX
-    # =========================================================================
-    mod_header("01", "LIVE EDGE TELEMETRY MATRIX", "ESP32 DEVKIT SENSOR BUS • REAL-TIME SIGNALS")
-    c1, c2, c3, c4 = st.columns(4)
-
-    if soil < 30:
-        soil_badge, soil_bg, soil_fg, soil_hint = "Dry · Needs Water", "rgba(245,158,11,0.18)", "#fcd34d", "Below 35% root target"
-    elif soil <= 75:
-        soil_badge, soil_bg, soil_fg, soil_hint = "Optimal Moisture", "rgba(34,197,94,0.18)", "#86efac", "Ideal 35%–70% crop zone"
-    else:
-        soil_badge, soil_bg, soil_fg, soil_hint = "Very Wet", "rgba(56,189,248,0.18)", "#7dd3fc", "Above 75% — pause water"
-    ring1, wave1 = svg_sensor_ring_and_wave(soil, "#22c55e", f"{soil}%", "M0,12 Q25,4 55,11 T110,9 T165,12 T220,8")
-    with c1:
-        st.markdown(
-            f'<div class="ch-card" style="--accent-line:#22c55e;">'
-            f'<div class="ch-body"><div class="ch-meta">'
-            f'<div class="ch-id">CH-01 • PIN D34 ADC</div>'
-            f'<div class="ch-name">💧 Soil Moisture</div>'
-            f'<div class="ch-val">{soil}%</div>'
-            f'<span class="ch-badge" style="background:{soil_bg};color:{soil_fg};">{soil_badge}</span>'
-            f'<div class="ch-hint">{soil_hint}</div>'
-            f'</div>{ring1}</div>{wave1}</div>',
-            unsafe_allow_html=True,
-        )
-
-    if temp > 36:
-        temp_badge, temp_bg, temp_fg, temp_hint = "High Heat Stress", "rgba(244,63,94,0.20)", "#fecdd3", "Above 36°C leaf wilt risk"
-    elif temp >= 15:
-        temp_badge, temp_bg, temp_fg, temp_hint = "Ideal Temperature", "rgba(34,197,94,0.18)", "#86efac", "Optimal 15°C–35°C climate"
-    else:
-        temp_badge, temp_bg, temp_fg, temp_hint = "Cool Weather", "rgba(56,189,248,0.18)", "#7dd3fc", "Below 15°C slow growth"
-    temp_pct = min(100.0, max(4.0, (temp / 50.0) * 100.0))
-    ring2, wave2 = svg_sensor_ring_and_wave(temp_pct, "#f59e0b", f"{temp:.0f}°", "M0,10 Q30,15 60,8 T120,12 T180,6 T220,11")
-    with c2:
-        st.markdown(
-            f'<div class="ch-card" style="--accent-line:#f59e0b;">'
-            f'<div class="ch-body"><div class="ch-meta">'
-            f'<div class="ch-id">CH-02 • PIN D4 DHT11</div>'
-            f'<div class="ch-name">🌡️ Air Temperature</div>'
-            f'<div class="ch-val">{temp:.1f}°C</div>'
-            f'<span class="ch-badge" style="background:{temp_bg};color:{temp_fg};">{temp_badge}</span>'
-            f'<div class="ch-hint">{temp_hint}</div>'
-            f'</div>{ring2}</div>{wave2}</div>',
-            unsafe_allow_html=True,
-        )
-
-    if hum > 78:
-        hum_badge, hum_bg, hum_fg, hum_hint = "High Fungal Risk", "rgba(244,63,94,0.20)", "#fecdd3", "Above 78% RH spore risk"
-    elif hum < 35:
-        hum_badge, hum_bg, hum_fg, hum_hint = "Dry Air Stress", "rgba(245,158,11,0.18)", "#fcd34d", "Below 35% RH dry air"
-    else:
-        hum_badge, hum_bg, hum_fg, hum_hint = "Balanced Humidity", "rgba(56,189,248,0.18)", "#7dd3fc", "Healthy 35%–78% RH"
-    ring3, wave3 = svg_sensor_ring_and_wave(hum, "#38bdf8", f"{hum:.0f}%", "M0,9 Q28,3 56,13 T112,7 T168,13 T220,8")
-    with c3:
-        st.markdown(
-            f'<div class="ch-card" style="--accent-line:#38bdf8;">'
-            f'<div class="ch-body"><div class="ch-meta">'
-            f'<div class="ch-id">CH-03 • PIN D4 DHT11</div>'
-            f'<div class="ch-name">🌫️ Air Humidity</div>'
-            f'<div class="ch-val">{hum:.1f}%</div>'
-            f'<span class="ch-badge" style="background:{hum_bg};color:{hum_fg};">{hum_badge}</span>'
-            f'<div class="ch-hint">{hum_hint}</div>'
-            f'</div>{ring3}</div>{wave3}</div>',
-            unsafe_allow_html=True,
-        )
-
-    dist_disp = "Clear (>2m)" if dist >= 900 else f"{dist:.1f} cm"
-    obs_badge = "Obstacle Near!" if obstacle else "Path Clear"
-    obs_bg = "rgba(244,63,94,0.22)" if obstacle else "rgba(34,197,94,0.18)"
-    obs_fg = "#fecdd3" if obstacle else "#86efac"
-    obs_hint = "Edge stop & 3-beep alert" if obstacle else "Failsafe active at 25 cm"
-    dist_pct = 100.0 if dist >= 900 else min(100.0, max(6.0, (min(dist, 200.0) / 200.0) * 100.0))
-    dist_col = "#f43f5e" if obstacle else "#4ade80"
-    dist_short = ">2m" if dist >= 900 else f"{dist:.0f}cm"
-    ring4, wave4 = svg_sensor_ring_and_wave(dist_pct, dist_col, dist_short, "M0,13 L35,13 L45,4 L55,15 L65,9 L115,9 L125,4 L135,14 L145,10 L220,10")
-    with c4:
-        st.markdown(
-            f'<div class="ch-card" style="--accent-line:{dist_col};">'
-            f'<div class="ch-body"><div class="ch-meta">'
-            f'<div class="ch-id">CH-04 • PINS D18/D19</div>'
-            f'<div class="ch-name">📡 Front Sonar</div>'
-            f'<div class="ch-val">{dist_disp}</div>'
-            f'<span class="ch-badge" style="background:{obs_bg};color:{obs_fg};">{obs_badge}</span>'
-            f'<div class="ch-hint">{obs_hint}</div>'
-            f'</div>{ring4}</div>{wave4}</div>',
-            unsafe_allow_html=True,
-        )
-
-    # =========================================================================
-    # SYSTEMATIC 3-COLUMN WORKSPACE:
-    # [02] ROVER DRIVE (LEFT) | [03] DNA FUSION & UPLOAD (CENTER) | [04] DIAGNOSIS REPORT (RIGHT)
-    # =========================================================================
-    col_drive, col_dna, col_report = st.columns([0.92, 0.78, 1.55], gap="medium")
-
-    with col_drive:
-        mod_header("02", "ROVER KINEMATICS & DRIVE", "ACTUATORS + D-PAD")
-
-        arm_txt = f"Dipped ({soil_servo_deg}°)" if soil_servo_deg >= 60 else f"Raised ({soil_servo_deg}°)"
-        radar_txt = "Left" if radar_servo_deg > 110 else ("Right" if radar_servo_deg < 70 else "Center")
-        cam_txt = "Capturing..." if cam_trigger_pending else ("Station Ready" if auto_station_ready else "Armed")
-        buzz_txt = "Alerting" if (obstacle or disease_alert) else "Silent"
-
-        twin_svg = build_rover_twin_svg(active_cmd, active_speed, radar_servo_deg, soil_servo_deg, obstacle, autonomous_mode)
-        st.markdown(
-            f'<div class="struct-box">'
-            f'{twin_svg}'
-            f'<div class="act-grid">'
-            f'<div class="act-cell"><span class="act-k">Radar (D25)</span><span class="act-v">{radar_servo_deg}° · {radar_txt}</span></div>'
-            f'<div class="act-cell"><span class="act-k">Probe (D13)</span><span class="act-v">{arm_txt}</span></div>'
-            f'<div class="act-cell"><span class="act-k">ESP32-CAM</span><span class="act-v">{cam_txt}</span></div>'
-            f'<div class="act-cell"><span class="act-k">Buzzer (D5)</span><span class="act-v">{buzz_txt}</span></div>'
-            f'</div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-
-        safe_speed = min(255, max(150, active_speed))
-        speed_val = st.slider("Motor Torque (PWM 150–255)", 150, 255, safe_speed, 5)
-
-        r1a, r1b, r1c = st.columns(3)
-        with r1b:
-            if st.button("▲ FWD", key="btn_fwd"):
-                send_move_command("forward", speed_val)
+        st.markdown('<div class="sb-group-lbl">System</div>', unsafe_allow_html=True)
+        auto_refresh = st.toggle("🔄 Live Telemetry Sync", value=False, key="sb_live_sync")
+        sc1, sc2 = st.columns(2)
+        with sc1:
+            if st.button("🏠 Info", key="sb_home", type="secondary"):
+                st.session_state["active_page"] = "landing"
                 st.rerun()
-        r2a, r2b, r2c = st.columns(3)
-        with r2a:
-            if st.button("◀ LEFT", key="btn_left"):
-                send_move_command("left", speed_val)
-                st.rerun()
-        with r2b:
-            if st.button("■ STOP", key="btn_stop"):
-                send_move_command("stop", speed_val)
-                st.rerun()
-        with r2c:
-            if st.button("▶ RIGHT", key="btn_right"):
-                send_move_command("right", speed_val)
-                st.rerun()
-        r3a, r3b, r3c = st.columns(3)
-        with r3b:
-            if st.button("▼ BACK", key="btn_back"):
-                send_move_command("backward", speed_val)
+        with sc2:
+            if st.button("🚪 Exit", key="sb_exit", type="secondary"):
+                st.session_state["authenticated"] = False
+                st.session_state["active_page"] = "login"
                 st.rerun()
 
-        vc1, vc2 = st.columns([2.7, 1.2])
-        with vc1:
-            voice_cmd = st.text_input("Voice / Text Command", placeholder="forward, left, auto, scan, stop", label_visibility="collapsed")
-        with vc2:
-            if st.button("▶ Run", key="btn_voice"):
-                if voice_cmd:
-                    st.toast(parse_voice_or_text_command(voice_cmd, speed_val), icon="🌱")
-                    time.sleep(0.2)
-                    st.rerun()
+    # =====================================================================
+    # WORKSPACE 01: LIVE SENSORS & PRECISION AGRONOMY (ONLY THIS PAGE!)
+    # =====================================================================
+    # =====================================================================
+    # WORKSPACE 01: ULTRA-LIVE SENSORS & AGRONOMY (0.3s FRAGMENT REFRESH)
+    # =====================================================================
+    if cur_ws == "sensors":
+        ws_banner("MODULE 01 // REAL-TIME TELEMETRY", "Live Edge Sensors & Precision Agronomy", f"NET: {rover_mode} · 300ms LIVE STREAM")
 
-    with col_dna:
-        mod_header("03", "BIO-DNA FUSION CORE", "VISION + SENSOR SYNTHESIS")
+        @st.fragment(run_every=0.3)
+        def live_telemetry_panel():
+            ok_live, live_st = fetch_system_status()
+            s_data = (live_st.get("sensors") or {}) if (ok_live and isinstance(live_st, dict)) else sensors
+            ag_data = (live_st.get("agronomy") or {}) if (ok_live and isinstance(live_st, dict)) else agronomy
 
-        has_pred = isinstance(prediction, dict) and bool(prediction)
-        pred_sick = bool(prediction.get("is_diseased")) if has_pred else False
-        dna_svg = build_botanical_dna_helix_svg(has_pred, pred_sick, soil, temp, hum)
+            s_val = int(s_data.get("soil_moisture", soil))
+            t_val = float(s_data.get("temperature", temp))
+            h_val = float(s_data.get("humidity", hum))
+            d_val = float(s_data.get("distance_cm", dist))
+            obs_val = bool(s_data.get("obstacle", obstacle))
+            upd_val = str(s_data.get("updated_at", updated_at))
 
-        st.markdown(
-            f'<div class="dna-core-card">'
-            f'{dna_svg}'
-            f'<div class="dna-legend">'
-            f'<span style="color:#38bdf8;">● STRAND A: CV VISION</span>'
-            f'<span style="color:#4ade80;">● STRAND B: SENSORS</span>'
-            f'</div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
+            st.caption(f"⚡ Live Sync Active • Last Packet: {upd_val}")
 
-        cb1, cb2 = st.columns([1.25, 1])
-        with cb1:
-            if st.button("📸 Capture Cam", key="btn_cam"):
-                trigger_esp32_cam()
-                st.toast("ESP32-CAM triggered! Turn Live Sync ON to auto-refresh.", icon="📸")
-        with cb2:
-            auto_refresh = st.toggle("🔄 Live Sync", value=False)
-
-        safe_demo_soil = min(95, max(5, soil))
-        safe_demo_temp = min(42.0, max(12.0, float(temp)))
-        safe_demo_hum = min(98.0, max(25.0, float(hum)))
-
-        with st.expander("🎛️ Demo Sensor Overrides", expanded=not robot_connected):
-            demo_soil = st.slider("Soil Moisture %", 5, 95, safe_demo_soil)
-            demo_temp = st.slider("Air Temp (°C)", 12.0, 42.0, safe_demo_temp, 0.5)
-            demo_hum = st.slider("Air Humidity %", 25.0, 98.0, safe_demo_hum, 1.0)
-
-        uploaded_leaf = st.file_uploader("Upload Leaf Photo (JPG / PNG)", type=["jpg", "jpeg", "png"], label_visibility="collapsed")
-        if uploaded_leaf is not None:
-            if st.button("🧬 Run 3-Stage AI Diagnosis", key="btn_scan"):
-                with st.spinner("Fusing Vision Strand + Telemetry Strand..."):
-                    try:
-                        mime = uploaded_leaf.type or "image/jpeg"
-                        files = {"file": (uploaded_leaf.name, uploaded_leaf.getvalue(), mime)}
-                        form_data = {
-                            "soil": str(demo_soil),
-                            "temp": str(demo_temp),
-                            "humidity": str(demo_hum),
-                            "source": "Manual Upload",
-                        }
-                        res = requests.post(f"{BACKEND_URL}/api/predict", files=files, data=form_data, timeout=120)
-                        if res.status_code == 200:
-                            st.session_state["scan_notice"] = "Complete Bio-Helix Diagnosis Ready!"
-                            st.rerun()
-                        else:
-                            st.error(f"Backend error ({res.status_code}): {res.text}")
-                    except Exception as e:
-                        st.error(f"Inference error: {e}")
-
-    with col_report:
-        mod_header("04", "PLANT PATHOLOGY & TREATMENT INTELLIGENCE", "COMPLETE END-TO-END DIAGNOSTIC REPORT")
-
-        if has_pred:
-            disease = html.escape(str(prediction.get("disease", "Analysis Complete")))
-            status_txt = html.escape(str(prediction.get("status", "Screened")))
-            conf = html.escape(str(prediction.get("confidence", "N/A")))
-            conf_num = float(prediction.get("confidence_num", 0.0))
-            sev = html.escape(str(prediction.get("severity", "Moderate")))
-            action_note = html.escape(str(prediction.get("action", "CONTINUE_AUTO_PATROL")))
-            arch_txt = html.escape(str(prediction.get("architecture", "3-Stage Local AI Brain")))
-            llm_eng = html.escape(str(prediction.get("llm_engine", "Local AI")))
-            src_lbl = html.escape(str(prediction.get("source", "Image Scan")))
-            scan_ts = str(prediction.get("timestamp", updated_at))
-            cache_tag = str(prediction.get("scan_id") or scan_ts)
-
-            soil_used = prediction.get("soil_used", soil)
-            temp_used = prediction.get("temp_used", temp)
-            humid_used = prediction.get("humid_used", hum)
-
-            h_pct = float(prediction.get("healthy_area_pct", 0.0))
-            c_pct = float(prediction.get("chlorotic_area_pct", 0.0))
-            d_pct = float(prediction.get("diseased_area_pct", 0.0))
-            raw_surface_method = str(prediction.get("surface_method", "CV Analysis"))
-            surf_method = html.escape(raw_surface_method)
-
-            symptoms_html = html.escape(str(prediction.get("symptoms", ""))).replace("\n", "<br>")
-            remedy_html = html.escape(str(prediction.get("treatment", ""))).replace("\n", "<br>")
-            probs = prediction.get("class_probabilities") or {}
-            env_risk = prediction.get("env_risk") or {}
-
-            is_sick = bool(prediction.get("is_diseased"))
-            card_border = "rgba(244, 63, 94, 0.55)" if is_sick else "rgba(34, 197, 94, 0.55)"
-            badge_bg = "rgba(244, 63, 94, 0.20)" if is_sick else "rgba(34, 197, 94, 0.18)"
-            badge_fg = "#fecdd3" if is_sick else "#86efac"
-
-            orig_url = safe_upload_url(camera_state.get("latest_image") or prediction.get("latest_image"), cache_tag)
-            heat_url = safe_upload_url(prediction.get("heatmap_image") or camera_state.get("latest_heatmap"), cache_tag)
-
-            st.markdown(
-                f'<div class="diag-header-card" style="border:1px solid {card_border};">'
-                f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">'
-                f'<div>'
-                f'<div class="diag-name">🌿 {disease}</div>'
-                f'<div class="tag-strip">'
-                f'<span class="info-chip">⚡ {arch_txt}</span>'
-                f'<span class="info-chip">📷 {src_lbl}</span>'
-                f'<span class="info-chip">🧠 {llm_eng}</span>'
-                f'<span class="info-chip">🕒 {html.escape(scan_ts)}</span>'
-                f'</div>'
-                f'</div>'
-                f'<span style="background:{badge_bg};border:1px solid {card_border};color:{badge_fg};'
-                f'padding:5px 13px;border-radius:999px;font-size:11.5px;font-weight:800;">{status_txt}</span>'
-                f'</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-
-            img_col, kpi_col = st.columns([1.06, 1.0], gap="small")
-            with img_col:
-                ic1, ic2 = st.columns(2, gap="small")
-                with ic1:
-                    if orig_url:
-                        st.image(orig_url, caption="1. Captured / Uploaded Leaf", use_container_width=True)
-                with ic2:
-                    if heat_url:
-                        st.image(heat_url, caption="2. Grad-CAM Lesion Attention", use_container_width=True)
-
-                tissue_note = (
-                    "High lesion area — prune affected foliage promptly."
-                    if d_pct >= 25
-                    else ("Moderate yellowing stress — verify water & nutrients." if c_pct >= 25 else "Healthy green chlorophyll dominates leaf surface.")
-                )
+            c1, c2, c3, c4 = st.columns(4, gap="medium")
+            s_tag, s_bg, s_fg, s_foot = ("DRY · WATER", "rgba(255,77,0,0.18)", "#ff8552", "Below 35% root target") if s_val < 30 else (("OPTIMAL", "rgba(204,255,0,0.14)", "#ccff00", "Healthy 35%–70% range") if s_val <= 75 else ("WET", "rgba(228,228,231,0.14)", "#e4e4e7", "Pause irrigation"))
+            with c1:
                 st.markdown(
-                    f'<div class="bar-card">'
-                    f'<div class="bar-card-title">Leaf Surface Tissue Breakdown <span style="color:#94a3b8;font-weight:500;">({surf_method})</span></div>'
-                    f'<div class="bar-meta">'
-                    f'<span style="color:#4ade80;font-weight:700;">● Healthy {h_pct:.1f}%</span>'
-                    f'<span style="color:#fbbf24;font-weight:700;">● Stress {c_pct:.1f}%</span>'
-                    f'<span style="color:#fb7185;font-weight:700;">● Lesion {d_pct:.1f}%</span>'
-                    f'</div>'
-                    f'<div class="bar-rail" style="height:9px;display:flex;">'
-                    f'<div style="width:{min(100,max(0,h_pct))}%;background:#22c55e;height:100%;"></div>'
-                    f'<div style="width:{min(100,max(0,c_pct))}%;background:#f59e0b;height:100%;"></div>'
-                    f'<div style="width:{min(100,max(0,d_pct))}%;background:#f43f5e;height:100%;"></div>'
-                    f'</div>'
-                    f'<div style="font-size:11px;color:#94a3b8;margin-top:5px;">{tissue_note}</div>'
-                    f'</div>',
+                    f'<div class="volt-card" style="--vc:#ccff00;">'
+                    f'<div><div class="vc-pin">CH-01 • PIN D34</div><div class="vc-name">💧 Soil Moisture</div>'
+                    f'<div class="vc-val">{s_val}%</div><span class="vc-tag" style="background:{s_bg};color:{s_fg};">{s_tag}</span>'
+                    f'<div class="vc-note">{s_foot}</div></div>{svg_volt_ring(s_val, "#ccff00", f"{s_val}%")}</div>',
                     unsafe_allow_html=True,
                 )
 
-            with kpi_col:
-                conf_note = "High model certainty" if conf_num >= 85 else ("Moderate certainty" if conf_num >= 60 else "Capture closer image")
-                sev_color = "#fb7185" if any(k in sev.lower() for k in ("severe", "high", "critical")) else ("#fbbf24" if "mod" in sev.lower() else "#4ade80")
-                sev_note = "Immediate isolation advised" if any(k in sev.lower() for k in ("severe", "high", "critical")) else ("Inspect within 24–48h" if "mod" in sev.lower() else "Routine patrol")
-                act_note = "Rover paused + buzzer alert" if ("PAUSE" in action_note or "ALERT" in action_note) else "Continue row patrol"
-
+            t_tag, t_bg, t_fg, t_foot = ("HEAT ALERT", "rgba(255,46,85,0.20)", "#ff8fa3", "Above 36°C wilt risk") if t_val > 36 else (("IDEAL TEMP", "rgba(204,255,0,0.14)", "#ccff00", "15°C–35°C growth zone") if t_val >= 15 else ("COOL", "rgba(228,228,231,0.14)", "#e4e4e7", "Cool weather"))
+            t_pct = min(100.0, max(5.0, (t_val / 50.0) * 100.0))
+            with c2:
                 st.markdown(
-                    f'<div class="kpi-2x2">'
-                    f'<div class="kpi-cell"><div class="kpi-lbl">RF Confidence</div><div class="kpi-val" style="color:#38bdf8;">{conf}</div><div class="kpi-note">{conf_note}</div></div>'
-                    f'<div class="kpi-cell"><div class="kpi-lbl">Pathology Severity</div><div class="kpi-val" style="color:{sev_color};">{sev}</div><div class="kpi-note">{sev_note}</div></div>'
-                    f'<div class="kpi-cell"><div class="kpi-lbl">Rover Response</div><div class="kpi-val" style="color:#fbbf24;font-size:12px;">{action_note}</div><div class="kpi-note">{act_note}</div></div>'
-                    f'<div class="kpi-cell"><div class="kpi-lbl">Fused Micro-Climate</div><div class="kpi-val" style="font-size:13px;color:#4ade80;">{soil_used}% · {temp_used}°C · {humid_used}%</div><div class="kpi-note">Soil · Temp · Humidity</div></div>'
-                    f'</div>',
+                    f'<div class="volt-card" style="--vc:#ff4d00;">'
+                    f'<div><div class="vc-pin">CH-02 • PIN D4</div><div class="vc-name">🌡️ Air Temp</div>'
+                    f'<div class="vc-val">{t_val:.1f}°C</div><span class="vc-tag" style="background:{t_bg};color:{t_fg};">{t_tag}</span>'
+                    f'<div class="vc-note">{t_foot}</div></div>{svg_volt_ring(t_pct, "#ff4d00", f"{t_val:.0f}°")}</div>',
                     unsafe_allow_html=True,
                 )
 
-                if isinstance(probs, dict) and probs:
-                    bars_html = ""
-                    for pk, pv in probs.items():
-                        pv_f = min(100.0, max(0.0, float(pv)))
-                        plbl = html.escape(pk.replace("_", " ").title())
-                        bcol = "linear-gradient(90deg,#f43f5e,#fb7185,#f43f5e)" if ("fung" in pk.lower() or "blight" in pk.lower()) else ("linear-gradient(90deg,#f59e0b,#fbbf24,#f59e0b)" if "stress" in pk.lower() else "linear-gradient(90deg,#22c55e,#4ade80,#22c55e)")
-                        bars_html += (
-                            f'<div style="margin-bottom:6px;">'
-                            f'<div class="bar-meta"><span>{plbl}</span><b>{pv_f:.1f}%</b></div>'
-                            f'<div class="bar-rail"><div class="bar-flow" style="width:{pv_f}%;background:{bcol};"></div></div>'
-                            f'</div>'
-                        )
-                    st.markdown(f'<div class="bar-card"><div class="bar-card-title">Random Forest Class Probabilities</div>{bars_html}</div>', unsafe_allow_html=True)
-                elif isinstance(env_risk, dict) and env_risk:
-                    bars_html = ""
-                    for key, title, grad_mid in (
-                        ("soil", "Root Moisture Stress", "linear-gradient(90deg,#0284c7,#38bdf8,#0284c7)"),
-                        ("humidity", "Fungal Spore Humidity Risk", "linear-gradient(90deg,#d97706,#fbbf24,#d97706)"),
-                        ("temperature", "Thermal Canopy Stress", "linear-gradient(90deg,#ea580c,#fb923c,#ea580c)"),
-                    ):
-                        info = env_risk.get(key, {})
-                        pct = min(100, max(0, int(info.get("pct", 0))))
-                        lbl = html.escape(str(info.get("label", "")))
-                        bcol = "linear-gradient(90deg,#f43f5e,#fb7185,#f43f5e)" if pct >= 75 else (grad_mid if pct >= 45 else "linear-gradient(90deg,#22c55e,#4ade80,#22c55e)")
-                        bars_html += (
-                            f'<div style="margin-bottom:6px;">'
-                            f'<div class="bar-meta"><span>{title} · {lbl}</span><b>{pct}%</b></div>'
-                            f'<div class="bar-rail"><div class="bar-flow" style="width:{pct}%;background:{bcol};"></div></div>'
-                            f'</div>'
-                        )
-                    st.markdown(f'<div class="bar-card"><div class="bar-card-title">Sensor-Fusion Environmental Risk Drivers</div>{bars_html}</div>', unsafe_allow_html=True)
+            h_tag, h_bg, h_fg, h_foot = ("SPORE RISK", "rgba(255,46,85,0.20)", "#ff8fa3", "Above 78% fungal risk") if h_val > 78 else (("DRY AIR", "rgba(255,77,0,0.18)", "#ff8552", "Below 35% dry air") if h_val < 35 else ("BALANCED", "rgba(228,228,231,0.14)", "#e4e4e7", "Healthy 35%–78% RH"))
+            with c3:
+                st.markdown(
+                    f'<div class="volt-card" style="--vc:#e4e4e7;">'
+                    f'<div><div class="vc-pin">CH-03 • PIN D4</div><div class="vc-name">🌫️ Air Humidity</div>'
+                    f'<div class="vc-val">{h_val:.1f}%</div><span class="vc-tag" style="background:{h_bg};color:{h_fg};">{h_tag}</span>'
+                    f'<div class="vc-note">{h_foot}</div></div>{svg_volt_ring(h_val, "#e4e4e7", f"{h_val:.0f}%")}</div>',
+                    unsafe_allow_html=True,
+                )
 
-            preventive_html = build_preventive_plan(is_sick, sev, int(soil_used), float(temp_used), float(humid_used), autonomous_mode)
-            p1, p2, p3 = st.columns(3, gap="small")
+            d_disp = "CLEAR" if d_val >= 900 else f"{d_val:.0f}cm"
+            o_tag, o_bg, o_fg, o_foot = ("OBSTACLE!", "rgba(255,46,85,0.22)", "#ff8fa3", "Edge failsafe active") if obs_val else ("PATH CLEAR", "rgba(204,255,0,0.14)", "#ccff00", "25 cm auto-stop ready")
+            d_pct = 100.0 if d_val >= 900 else min(100.0, max(6.0, (min(d_val, 200.0) / 200.0) * 100.0))
+            d_col = "#ff2e55" if obs_val else "#ccff00"
+            with c4:
+                st.markdown(
+                    f'<div class="volt-card" style="--vc:{d_col};">'
+                    f'<div><div class="vc-pin">CH-04 • D18/D19</div><div class="vc-name">📡 Front Sonar</div>'
+                    f'<div class="vc-val">{d_disp}</div><span class="vc-tag" style="background:{o_bg};color:{o_fg};">{o_tag}</span>'
+                    f'<div class="vc-note">{o_foot}</div></div>{svg_volt_ring(d_pct, d_col, ">2m" if d_val >= 900 else f"{d_val:.0f}")}</div>',
+                    unsafe_allow_html=True,
+                )
+
+            st.markdown('<div style="height:14px;"></div>', unsafe_allow_html=True)
+
+            p1, p2, p3 = st.columns(3, gap="medium")
             with p1:
                 st.markdown(
-                    f'<div class="protocol-card" style="border-top:3px solid #38bdf8;">'
-                    f'<div class="protocol-head" style="color:#7dd3fc;">🔬 Visual & Sensor Findings</div>'
-                    f'{symptoms_html}'
-                    f'</div>',
+                    f'<div class="agro-tile" style="--ac:#ccff00;">'
+                    f'<div class="at-k">🌿 Vapor Pressure Deficit (VPD)</div>'
+                    f'<div class="at-v">{ag_data.get("vpd_kpa", 0.0)} kPa</div>'
+                    f'<div class="at-s">{html.escape(str(ag_data.get("vpd_status", "")))}</div></div>',
                     unsafe_allow_html=True,
                 )
             with p2:
                 st.markdown(
-                    f'<div class="protocol-card" style="border-top:3px solid #22c55e;">'
-                    f'<div class="protocol-head" style="color:#86efac;">💊 Step-by-Step Treatment</div>'
-                    f'{remedy_html}'
-                    f'</div>',
+                    f'<div class="agro-tile" style="--ac:#ff4d00;">'
+                    f'<div class="at-k">💦 Dew Point &amp; Leaf Wetness</div>'
+                    f'<div class="at-v">{ag_data.get("dew_point_c", 0.0)}°C <span style="font-size:15px;color:#8b8f9c;">(Δ{ag_data.get("dew_spread_c", 0.0)}°C)</span></div>'
+                    f'<div class="at-s">{html.escape(str(ag_data.get("wetness_label", "")))}</div></div>',
                     unsafe_allow_html=True,
                 )
             with p3:
                 st.markdown(
-                    f'<div class="protocol-card" style="border-top:3px solid #f59e0b;">'
-                    f'<div class="protocol-head" style="color:#fcd34d;">🛡️ Irrigation & Patrol Plan</div>'
-                    f'{preventive_html}'
+                    f'<div class="agro-tile" style="--ac:#e4e4e7;">'
+                    f'<div class="at-k">🚿 Smart Irrigation Estimator</div>'
+                    f'<div class="at-v">{ag_data.get("irrigation_ml", 0)} mL <span style="font-size:15px;color:#8b8f9c;">/ plant</span></div>'
+                    f'<div class="at-s">{html.escape(str(ag_data.get("irrigation_note", "")))}</div></div>',
+                    unsafe_allow_html=True,
+                )
+
+        live_telemetry_panel()
+
+        with st.container(border=True):
+            st.markdown('<div style="font-family:\'Sora\',sans-serif;font-size:16px;font-weight:700;margin-bottom:10px;">Live ESP32 Hardware Registers</div>', unsafe_allow_html=True)
+            hw_df = pd.DataFrame([
+                {"Subsystem": "ESP32 DevKit Link", "GPIO / Endpoint": active_endpoint, "Live State": "Connected" if robot_connected else "Offline Standby"},
+                {"Subsystem": "Front Radar Servo", "GPIO / Endpoint": "GPIO D25", "Live State": f"{radar_servo_deg}° ({'Left' if radar_servo_deg > 110 else ('Right' if radar_servo_deg < 70 else 'Center')})"},
+                {"Subsystem": "Soil Dipper Servo", "GPIO / Endpoint": "GPIO D13", "Live State": f"{soil_servo_deg}° ({'Dipped in Soil' if soil_servo_deg >= 60 else 'Raised Travel'})"},
+                {"Subsystem": "4WD Motor Driver", "GPIO / Endpoint": "L298N (D32 / D33)", "Live State": f"Command: {active_cmd.upper()} | PWM: {active_speed}/255"},
+                {"Subsystem": "Polyphonic Buzzer", "GPIO / Endpoint": "GPIO D5", "Live State": f"Last Pattern: {last_audio}"},
+            ])
+            st.dataframe(hw_df, use_container_width=True, hide_index=True)
+
+    # =====================================================================
+    # WORKSPACE 02: ROVER PILOT & 2D TRAJECTORY PIN MAP (ONLY THIS PAGE!)
+    # =====================================================================
+    elif cur_ws == "control":
+        ws_banner("MODULE 02 // KINEMATICS & ODOMETRY", "4WD Rover Pilot & Live 2D Field Map", f"STAGE: {auto_stage} · DRIVE: {active_cmd.upper()}")
+
+        ctrl_col, map_col = st.columns([0.92, 1.58], gap="large")
+        with ctrl_col:
+            with st.container(border=True):
+                st.markdown('<div style="font-family:\'Sora\',sans-serif;font-size:16px;font-weight:700;margin-bottom:8px;">4WD Manual Drive Pad</div>', unsafe_allow_html=True)
+                safe_speed = min(255, max(150, active_speed))
+                speed_val = st.slider("Motor Torque Speed (PWM 150–255)", 150, 255, safe_speed, 5)
+
+                r1a, r1b, r1c = st.columns(3)
+                with r1b:
+                    if st.button("▲ FWD", key="btn_fwd", type="secondary"):
+                        send_move_command("forward", speed_val)
+                        st.rerun()
+                r2a, r2b, r2c = st.columns(3)
+                with r2a:
+                    if st.button("◀ LEFT", key="btn_left", type="secondary"):
+                        send_move_command("left", speed_val)
+                        st.rerun()
+                with r2b:
+                    if st.button("■ STOP", key="btn_stop", type="primary"):
+                        send_move_command("stop", speed_val)
+                        st.rerun()
+                with r2c:
+                    if st.button("▶ RIGHT", key="btn_right", type="secondary"):
+                        send_move_command("right", speed_val)
+                        st.rerun()
+                r3a, r3b, r3c = st.columns(3)
+                with r3b:
+                    if st.button("▼ BACK", key="btn_back", type="secondary"):
+                        send_move_command("backward", speed_val)
+                        st.rerun()
+
+                st.markdown('<div style="height:8px;"></div>', unsafe_allow_html=True)
+                vc1, vc2 = st.columns([2.7, 1.1])
+                with vc1:
+                    voice_cmd = st.text_input("Voice / Text Command", placeholder="forward, left, auto, scan, stop", label_visibility="collapsed")
+                with vc2:
+                    if st.button("▶ Exec", key="btn_voice", type="primary"):
+                        if voice_cmd:
+                            st.toast(parse_voice_or_text_command(voice_cmd, speed_val), icon="⚡")
+                            time.sleep(0.2)
+                            st.rerun()
+
+            st.markdown('<div style="height:12px;"></div>', unsafe_allow_html=True)
+
+            with st.container(border=True):
+                st.markdown('<div style="font-family:\'Sora\',sans-serif;font-size:16px;font-weight:700;margin-bottom:8px;">Polyphonic Buzzer Codes (Pin D5)</div>', unsafe_allow_html=True)
+                au1, au2 = st.columns(2)
+                with au1:
+                    if st.button("🎵 Mission Start", key="au_start", type="secondary"):
+                        trigger_audio_signature("start")
+                        st.toast("Mission Start Chime sent", icon="🎵")
+                    if st.button("⚠️ Obstacle Detour", key="au_detour", type="secondary"):
+                        trigger_audio_signature("detour")
+                        st.toast("Obstacle Detour Tone sent", icon="⚠️")
+                with au2:
+                    if st.button("🌱 Soil Done Chirp", key="au_soil", type="secondary"):
+                        trigger_audio_signature("soil")
+                        st.toast("Soil Probe Chirp sent", icon="🌱")
+                    if st.button("🚨 Blight SOS", key="au_sos", type="secondary"):
+                        trigger_audio_signature("sos")
+                        st.toast("Severe Blight SOS sent", icon="🚨")
+
+        with map_col:
+            with st.container(border=True):
+                mh1, mh2 = st.columns([3.2, 1.0])
+                with mh1:
+                    st.markdown('<div style="font-family:\'Sora\',sans-serif;font-size:16px;font-weight:700;padding-top:6px;">Live 2D Farm Trajectory &amp; Disease Pin Map</div>', unsafe_allow_html=True)
+                with mh2:
+                    if st.button("🧭 Zero (0,0)", key="btn_zero_map", type="secondary"):
+                        reset_field_map()
+                        st.toast("Map reset to (0, 0)!", icon="🧭")
+                        st.rerun()
+
+                render_2d_field_map_canvas(pose, trajectory, field_pins, radar_servo_deg, obstacle, active_cmd)
+
+                mp1, mp2, mp3, mp4 = st.columns(4)
+                mp1.metric("X Position", f"{pose.get('x_cm', 0.0)} cm")
+                mp2.metric("Y Position", f"{pose.get('y_cm', 0.0)} cm")
+                mp3.metric("Heading", f"{pose.get('heading_deg', 90.0)}°")
+                mp4.metric("Distance", f"{round(float(pose.get('total_dist_cm', 0.0)) / 100.0, 2)} m")
+
+    # =====================================================================
+    # WORKSPACE 03: LEAF SCAN & PATHOLOGY LAB (ONLY THIS PAGE!)
+    # =====================================================================
+    elif cur_ws == "pathology":
+        ws_banner("MODULE 03 // COMPUTER VISION LAB", "Leaf Vision Scanner & Plant Pathology", "OPENCV GRAD-CAM • RANDOM FOREST • OLLAMA")
+
+        scan_col, report_col = st.columns([1.12, 1.48], gap="large")
+        with scan_col:
+            with st.container(border=True):
+                st.markdown('<div style="font-family:\'Sora\',sans-serif;font-size:16px;font-weight:700;margin-bottom:8px;">1. Live ESP32-CAM Studio</div>', unsafe_allow_html=True)
+                cam_ip = st.text_input("ESP32-CAM Static IP", value="192.168.4.3", key="esp_cam_ip_box")
+
+                cb1, cb2 = st.columns(2, gap="small")
+                with cb1:
+                    if st.button("📹 1. Live Cam", key="btn_open_live_cam", type="secondary"):
+                        st.session_state["cam_live_open"] = True
+                        st.session_state["stream_nonce"] = int(time.time() * 1000)
+                        st.rerun()
+                with cb2:
+                    if st.button("📸 2. Click Photo", key="btn_click_photo", type="primary"):
+                        st.session_state["cam_live_open"] = False
+                        clean_ip = cam_ip.strip()
+                        try:
+                            try:
+                                requests.get(f"http://{clean_ip}/stop", timeout=1.0)
+                            except Exception:
+                                pass
+                            r = requests.get(f"http://{clean_ip}/snap", timeout=6.0)
+                            if r.status_code == 200 and len(r.content) > 500:
+                                st.session_state["captured_leaf_bytes"] = r.content
+                                st.session_state["scan_notice"] = "Photo Clicked! Now click '3. Run AI Diagnosis'."
+                                st.rerun()
+                            else:
+                                st.error(f"Camera snap failed (HTTP {r.status_code}).")
+                        except Exception as e:
+                            st.error(f"ESP32-CAM ({clean_ip}) unreachable: {e}")
+
+                if st.session_state["cam_live_open"]:
+                    nonce = st.session_state["stream_nonce"]
+                    clean_cam_ip = html.escape(cam_ip.strip())
+                    st.markdown(
+                        f'<div style="border:2px solid #ccff00; border-radius:14px; padding:10px; background:#090a0f; margin:10px 0;">'
+                        f'<div style="display:flex; justify-content:space-between; color:#ccff00; font-family:\'JetBrains Mono\',monospace; font-size:11px; font-weight:700; margin-bottom:6px;">'
+                        f'<span>● LIVE ESP32-CAM VIEWFINDER</span><span>{clean_cam_ip}</span>'
+                        f'</div>'
+                        f'<img src="http://{clean_cam_ip}/stream?t={nonce}" style="width:100%; min-height:290px; object-fit:cover; border-radius:10px; display:block; background:#050608;" />'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("⏹ Close Live Cam", key="btn_close_live_cam", type="secondary"):
+                        try:
+                            requests.get(f"http://{cam_ip.strip()}/stop", timeout=1.0)
+                        except Exception:
+                            pass
+                        st.session_state["cam_live_open"] = False
+                        st.rerun()
+                elif st.session_state["captured_leaf_bytes"] is not None:
+                    st.image(
+                        st.session_state["captured_leaf_bytes"],
+                        caption="Captured Leaf Frame",
+                        use_container_width=True,
+                    )
+
+                safe_demo_soil = min(95, max(5, soil))
+                safe_demo_temp = min(42.0, max(12.0, float(temp)))
+                safe_demo_hum = min(98.0, max(25.0, float(hum)))
+
+                with st.expander("🎛️ Sensor Fusion Values", expanded=False):
+                    demo_soil = st.slider("Soil Moisture %", 5, 95, safe_demo_soil)
+                    demo_temp = st.slider("Air Temp (°C)", 12.0, 42.0, safe_demo_temp, 0.5)
+                    demo_hum = st.slider("Air Humidity %", 25.0, 98.0, safe_demo_hum, 1.0)
+
+                if st.button(
+                    "⚡ 3. Run AI Diagnosis",
+                    key="btn_run_cam_ai",
+                    type="primary",
+                    disabled=(st.session_state["captured_leaf_bytes"] is None),
+                ):
+                    with st.spinner("Running Grad-CAM Vision -> Random Forest ML -> Agronomist Protocol..."):
+                        try:
+                            files = {"file": ("esp32_cam_leaf.jpg", st.session_state["captured_leaf_bytes"], "image/jpeg")}
+                            form_data = {
+                                "soil": str(demo_soil),
+                                "temp": str(demo_temp),
+                                "humidity": str(demo_hum),
+                                "source": "ESP32-CAM Live Studio",
+                            }
+                            res = requests.post(f"{BACKEND_URL}/api/predict", files=files, data=form_data, timeout=120)
+                            if res.status_code == 200:
+                                st.session_state["cam_live_open"] = False
+                                st.session_state["scan_notice"] = "Complete Plant Diagnosis & 2D Pin Logged!"
+                                st.rerun()
+                            else:
+                                st.error(f"Backend error ({res.status_code}): {res.text}")
+                        except Exception as e:
+                            st.error(f"Inference error: {e}")
+
+                st.markdown('<div style="height:6px;"></div>', unsafe_allow_html=True)
+                uploaded_leaf = st.file_uploader("Upload Leaf Image (JPG / PNG)", type=["jpg", "jpeg", "png"])
+                if uploaded_leaf is not None:
+                    if st.button("⚡ Diagnose Uploaded Leaf", key="btn_scan", type="secondary"):
+                        with st.spinner("Running Grad-CAM Vision -> Random Forest ML -> Agronomist Protocol..."):
+                            try:
+                                mime = uploaded_leaf.type or "image/jpeg"
+                                files = {"file": (uploaded_leaf.name, uploaded_leaf.getvalue(), mime)}
+                                form_data = {
+                                    "soil": str(demo_soil),
+                                    "temp": str(demo_temp),
+                                    "humidity": str(demo_hum),
+                                    "source": "Manual Upload",
+                                }
+                                res = requests.post(f"{BACKEND_URL}/api/predict", files=files, data=form_data, timeout=120)
+                                if res.status_code == 200:
+                                    st.session_state["scan_notice"] = "Complete Plant Diagnosis & 2D Pin Logged!"
+                                    st.rerun()
+                                else:
+                                    st.error(f"Backend error ({res.status_code}): {res.text}")
+                            except Exception as e:
+                                st.error(f"Inference error: {e}")
+
+        with report_col:
+            with st.container(border=True):
+                has_pred = isinstance(prediction, dict) and bool(prediction)
+                if has_pred:
+                    disease = html.escape(str(prediction.get("disease", "Analysis Complete")))
+                    status_txt = html.escape(str(prediction.get("status", "Screened")))
+                    conf = html.escape(str(prediction.get("confidence", "N/A")))
+                    conf_num = float(prediction.get("confidence_num", 0.0))
+                    sev = html.escape(str(prediction.get("severity", "Moderate")))
+                    action_note = html.escape(str(prediction.get("action", "CONTINUE_AUTO_PATROL")))
+                    arch_txt = html.escape(str(prediction.get("architecture", "3-Stage Local AI Brain")))
+                    llm_eng = html.escape(str(prediction.get("llm_engine", "Local AI")))
+                    src_lbl = html.escape(str(prediction.get("source", "Image Scan")))
+                    scan_ts = str(prediction.get("timestamp", updated_at))
+                    cache_tag = str(prediction.get("scan_id") or scan_ts)
+
+                    soil_used = prediction.get("soil_used", soil)
+                    temp_used = prediction.get("temp_used", temp)
+                    humid_used = prediction.get("humid_used", hum)
+                    px = prediction.get("coord_x_cm", pose.get("x_cm", 0.0))
+                    py = prediction.get("coord_y_cm", pose.get("y_cm", 0.0))
+
+                    h_pct = float(prediction.get("healthy_area_pct", 0.0))
+                    c_pct = float(prediction.get("chlorotic_area_pct", 0.0))
+                    d_pct = float(prediction.get("diseased_area_pct", 0.0))
+                    surf_method = html.escape(str(prediction.get("surface_method", "CV Analysis")))
+
+                    symptoms_html = html.escape(str(prediction.get("symptoms", ""))).replace("\n", "<br>")
+                    remedy_html = html.escape(str(prediction.get("treatment", ""))).replace("\n", "<br>")
+                    probs = prediction.get("class_probabilities") or {}
+                    env_risk = prediction.get("env_risk") or {}
+                    active_agro = prediction.get("agronomy") if isinstance(prediction.get("agronomy"), dict) else agronomy
+
+                    pred_sick = bool(prediction.get("is_diseased"))
+                    badge_bg = "rgba(255,46,85,0.22)" if pred_sick else "rgba(204,255,0,0.16)"
+                    badge_fg = "#ff8fa3" if pred_sick else "#ccff00"
+
+                    orig_url = safe_upload_url(camera_state.get("latest_image") or prediction.get("latest_image"), cache_tag)
+                    heat_url = safe_upload_url(prediction.get("heatmap_image") or camera_state.get("latest_heatmap"), cache_tag)
+
+                    st.markdown(
+                        f'<div class="diag-head-box">'
+                        f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">'
+                        f'<div><div class="diag-title">🌿 {disease}</div>'
+                        f'<div class="pill-row">'
+                        f'<span class="meta-chip">⚡ {arch_txt}</span>'
+                        f'<span class="meta-chip">📷 {src_lbl}</span>'
+                        f'<span class="meta-chip">📍 Pin ({px}cm, {py}cm)</span>'
+                        f'<span class="meta-chip">🧠 {llm_eng}</span>'
+                        f'</div></div>'
+                        f'<span style="background:{badge_bg};color:{badge_fg};padding:6px 15px;border-radius:999px;font-family:\'JetBrains Mono\',monospace;font-size:11.5px;font-weight:700;">{status_txt}</span>'
+                        f'</div></div>',
+                        unsafe_allow_html=True,
+                    )
+
+                    conf_note = "High model certainty" if conf_num >= 85 else ("Moderate certainty" if conf_num >= 60 else "Capture closer image")
+                    sev_color = "#ff8fa3" if any(k in sev.lower() for k in ("severe", "high", "critical")) else ("#ff8552" if "mod" in sev.lower() else "#ccff00")
+                    sev_note = "SOS alarm & pause active" if any(k in sev.lower() for k in ("severe", "high", "critical")) else "Monitor over 24–48h"
+                    act_note = "Rover paused + SOS buzzer" if ("PAUSE" in action_note or "SOS" in action_note) else "Continue row patrol"
+
+                    st.markdown(
+                        f'<div class="kpi-4">'
+                        f'<div class="kpi-box"><div class="kb-l">RF Confidence</div><div class="kb-v" style="color:#ccff00;">{conf}</div><div class="kb-s">{conf_note}</div></div>'
+                        f'<div class="kpi-box"><div class="kb-l">Pathology Severity</div><div class="kb-v" style="color:{sev_color};">{sev}</div><div class="kb-s">{sev_note}</div></div>'
+                        f'<div class="kpi-box"><div class="kb-l">Rover Action</div><div class="kb-v" style="font-size:12px;">{action_note}</div><div class="kb-s">{act_note}</div></div>'
+                        f'<div class="kpi-box"><div class="kb-l">Fused Climate</div><div class="kb-v" style="font-size:14px;color:#ff8552;">{soil_used}% · {temp_used}°C · {humid_used}%</div><div class="kb-s">Soil · Temp · RH</div></div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+
+                    v_col, m_col = st.columns([1.06, 1.0], gap="medium")
+                    with v_col:
+                        ic1, ic2 = st.columns(2, gap="small")
+                        with ic1:
+                            if orig_url:
+                                st.image(orig_url, caption="1. Captured / Uploaded Leaf", use_container_width=True)
+                        with ic2:
+                            if heat_url:
+                                st.image(heat_url, caption="2. Grad-CAM Lesion Map", use_container_width=True)
+
+                    with m_col:
+                        st.markdown(
+                            f'<div class="meter-box">'
+                            f'<div class="mb-t">Leaf Surface Tissue Breakdown ({surf_method})</div>'
+                            f'<div class="mb-r">'
+                            f'<span style="color:#ccff00;font-weight:700;">● Healthy {h_pct:.1f}%</span>'
+                            f'<span style="color:#ff8552;font-weight:700;">● Stress {c_pct:.1f}%</span>'
+                            f'<span style="color:#ff2e55;font-weight:700;">● Lesion {d_pct:.1f}%</span>'
+                            f'</div>'
+                            f'<div class="mb-rail" style="height:10px;display:flex;">'
+                            f'<div style="width:{min(100,max(0,h_pct))}%;background:#ccff00;height:100%;"></div>'
+                            f'<div style="width:{min(100,max(0,c_pct))}%;background:#ff4d00;height:100%;"></div>'
+                            f'<div style="width:{min(100,max(0,d_pct))}%;background:#ff2e55;height:100%;"></div>'
+                            f'</div></div>',
+                            unsafe_allow_html=True,
+                        )
+
+                        if isinstance(probs, dict) and probs:
+                            bars_html = ""
+                            for pk, pv in probs.items():
+                                pv_f = min(100.0, max(0.0, float(pv)))
+                                plbl = html.escape(pk.replace("_", " ").title())
+                                bcol = "linear-gradient(90deg,#ff2e55,#ff4d00,#ff2e55)" if ("fung" in pk.lower() or "blight" in pk.lower()) else ("linear-gradient(90deg,#ff4d00,#ff9500,#ff4d00)" if "stress" in pk.lower() else "linear-gradient(90deg,#ccff00,#88ff00,#ccff00)")
+                                bars_html += (
+                                    f'<div style="margin-bottom:7px;">'
+                                    f'<div class="mb-r"><span>{plbl}</span><b>{pv_f:.1f}%</b></div>'
+                                    f'<div class="mb-rail"><div class="mb-fill" style="width:{pv_f}%;background:{bcol};"></div></div>'
+                                    f'</div>'
+                                )
+                            st.markdown(f'<div class="meter-box"><div class="mb-t">Random Forest Class Probabilities</div>{bars_html}</div>', unsafe_allow_html=True)
+                        elif isinstance(env_risk, dict) and env_risk:
+                            bars_html = ""
+                            for key, title, grad_mid in (
+                                ("soil", "Root Moisture Stress", "linear-gradient(90deg,#ccff00,#e4e4e7,#ccff00)"),
+                                ("humidity", "Fungal Spore Humidity Risk", "linear-gradient(90deg,#ff4d00,#ff8552,#ff4d00)"),
+                                ("temperature", "Thermal Canopy Stress", "linear-gradient(90deg,#f59e0b,#ff4d00,#f59e0b)"),
+                            ):
+                                info = env_risk.get(key, {})
+                                pct = min(100, max(0, int(info.get("pct", 0))))
+                                lbl = html.escape(str(info.get("label", "")))
+                                bcol = "linear-gradient(90deg,#ff2e55,#ff4d00,#ff2e55)" if pct >= 75 else (grad_mid if pct >= 45 else "linear-gradient(90deg,#ccff00,#88ff00,#ccff00)")
+                                bars_html += (
+                                    f'<div style="margin-bottom:7px;">'
+                                    f'<div class="mb-r"><span>{title} · {lbl}</span><b>{pct}%</b></div>'
+                                    f'<div class="mb-rail"><div class="mb-fill" style="width:{pct}%;background:{bcol};"></div></div>'
+                                    f'</div>'
+                                )
+                            st.markdown(f'<div class="meter-box"><div class="mb-t">Environmental Risk Drivers</div>{bars_html}</div>', unsafe_allow_html=True)
+
+                    preventive_html = build_preventive_plan(pred_sick, sev, active_agro)
+                    g1, g2, g3 = st.columns(3, gap="medium")
+                    with g1:
+                        st.markdown(
+                            f'<div class="advice-box" style="border-top:3px solid #e4e4e7;">'
+                            f'<div class="ab-h" style="color:#ffffff;">🔬 Visual &amp; Sensor Findings</div>'
+                            f'{symptoms_html}</div>',
+                            unsafe_allow_html=True,
+                        )
+                    with g2:
+                        st.markdown(
+                            f'<div class="advice-box" style="border-top:3px solid #ccff00;">'
+                            f'<div class="ab-h" style="color:#ccff00;">💊 Step-by-Step Treatment</div>'
+                            f'{remedy_html}</div>',
+                            unsafe_allow_html=True,
+                        )
+                    with g3:
+                        st.markdown(
+                            f'<div class="advice-box" style="border-top:3px solid #ff4d00;">'
+                            f'<div class="ab-h" style="color:#ff8552;">🛡️ Irrigation &amp; Patrol Plan</div>'
+                            f'{preventive_html}</div>',
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.markdown(
+                        '<div style="text-align:center;padding:68px 24px;border:1.5px dashed rgba(204,255,0,0.32);border-radius:16px;background:#0d0f14;">'
+                        '<div style="font-size:44px;margin-bottom:8px;">🔬</div>'
+                        '<div style="font-family:\'Sora\',sans-serif;font-size:19px;font-weight:700;color:#ffffff;">Vision &amp; Pathology Lab Ready</div>'
+                        '<div style="font-size:13.5px;color:#8b8f9c;margin-top:6px;">Click <b>1. Live Cam</b> on the left to preview, <b>2. Click Photo</b> to snap, and <b>3. Run AI Diagnosis</b> to generate Grad-CAM lesion maps &amp; treatment protocols.</div>'
+                        '</div>',
+                        unsafe_allow_html=True,
+                    )
+
+    # =====================================================================
+    # WORKSPACE 04: TALKING ANIMATED AI ROBOT CO-PILOT (ONLY THIS PAGE!)
+    # =====================================================================
+    elif cur_ws == "copilot":
+        active_llm = str(state.get("active_ollama_model", "qwen3.5:4b")).upper()
+        ws_banner(
+            "MODULE 04 // INTERACTIVE VOICE AGENT",
+            "TERRA-BOT — Talking AI Agronomist Robot",
+            f"LOCAL OLLAMA {active_llm} + LIVE WEB SEARCH + VOICE",
+        )
+
+        robo_col, chat_col = st.columns([1.0, 1.35], gap="large")
+        latest_reply = copilot_chat[-1].get("a", "") if copilot_chat else ""
+        should_auto_speak = bool(st.session_state.pop("robot_auto_speak", False))
+
+        with robo_col:
+            render_talking_robot_stage(latest_reply, should_auto_speak, soil, temp, hum)
+
+        with chat_col:
+            with st.container(border=True):
+                latest_dis = prediction.get("disease", "No leaf scanned yet") if isinstance(prediction, dict) else "No leaf scanned yet"
+                st.markdown(
+                    f'<div style="background:rgba(204,255,0,0.08);border:1px solid rgba(204,255,0,0.28);border-radius:12px;'
+                    f'padding:10px 14px;margin-bottom:10px;font-size:12.5px;color:#e4e4e7;">'
+                    f'<b style="color:#ccff00;">Live Neural Context:</b> Soil <b>{soil}%</b> · Temp <b>{temp:.1f}°C</b> · RH <b>{hum:.0f}%</b> · '
+                    f'VPD <b>{agronomy.get("vpd_kpa", 0.0)} kPa</b> · Dose <b>{agronomy.get("irrigation_ml", 0)} mL</b> · '
+                    f'Leaf: <b style="color:#ff8552;">{html.escape(str(latest_dis))}</b>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
 
-            with st.expander("🔍 Technical Metadata & Raw Fusion Inspector", expanded=False):
-                st.json({
-                    "rover_ip": active_endpoint,
-                    "rover_network_mode": rover_mode,
-                    "rover_firmware_stage": auto_stage,
-                    "radar_servo_deg": radar_servo_deg,
-                    "soil_servo_deg": soil_servo_deg,
-                    "image_source": prediction.get("source"),
-                    "fused_soil_pct": soil_used,
-                    "fused_temp_c": temp_used,
-                    "fused_humidity_pct": humid_used,
-                    "surface_segmentation": raw_surface_method,
-                    "llm_engine": prediction.get("llm_engine"),
-                    "extra_fields_from_ai_brain": prediction.get("extra_fields") or {},
-                })
-        else:
-            st.markdown(
-                '<div class="standby-card">'
-                '<div style="font-size:42px;margin-bottom:10px;">🧬</div>'
-                '<div style="font-size:17.5px;font-weight:800;color:#ffffff;margin-bottom:6px;">Bio-Helix Pathology Center Ready</div>'
-                '<div style="font-size:13px;color:#94a3b8;max-width:500px;margin:0 auto;line-height:1.55;">'
-                'Upload a leaf image or click <b>Capture Cam</b> in Module 03.<br>'
-                'Side-by-side Grad-CAM lesion attention, leaf tissue ratios, risk drivers, and a 3-column agronomist protocol will appear right here.'
-                '</div>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
+                web_mode_choice = st.radio(
+                    "Real-Time Web Search Mode",
+                    ["Auto (Smart)", "Always Live Web", "100% Offline Only"],
+                    horizontal=True,
+                    key="copilot_web_mode",
+                )
+                web_mode_map = {
+                    "Auto (Smart)": "auto",
+                    "Always Live Web": "always",
+                    "100% Offline Only": "off",
+                }
+                selected_web_mode = web_mode_map[web_mode_choice]
 
-    # =========================================================================
-    # [ 05 ] SESSION SCAN LOG & CSV REPORT
-    # =========================================================================
-    mod_header("05", "SESSION SCAN LOG & EXPORTABLE FARM REPORT", "AUDIT HISTORY • CSV DOWNLOAD")
+                qp1, qp2 = st.columns(2)
+                preset_q = None
+                with qp1:
+                    if st.button("💊 Kaun si dawai dalun?", key="qp_1", type="secondary"):
+                        preset_q = "Is patte ke diagnosis aur VPD ke hisaab se kaun si dawai aur care karni chahiye?"
+                    if st.button("🌦️ Aaj ka mausam & barish?", key="qp_3", type="secondary"):
+                        preset_q = "Aaj ka live mausam aur barish ka chance kya hai, kya aaj khet mein sinchai ya spray karna sahi rahega?"
+                with qp2:
+                    if st.button("💧 Sinchai kab karein?", key="qp_2", type="secondary"):
+                        preset_q = "Abhi ke soil moisture, VPD aur dew point ke hisaab se sinchai kab aur kitni karni chahiye?"
+                    if st.button("🌾 Latest mandi bhav / yojana", key="qp_4", type="secondary"):
+                        preset_q = "Madhya Pradesh mein gehu aur dhan ka latest MSP aur mandi rate kya chal raha hai?"
 
-    if scan_history:
-        df = pd.DataFrame(scan_history)
-        preferred_cols = [
-            "Timestamp", "Source", "Disease", "Severity", "Confidence",
-            "Healthy %", "Stress %", "Diseased %", "Soil %", "Temp (°C)",
-            "Humidity %", "Status", "Action",
-        ]
-        ordered = [c for c in preferred_cols if c in df.columns] + [c for c in df.columns if c not in preferred_cols]
-        df = df[ordered]
-        st.dataframe(df, use_container_width=True, hide_index=True)
+                st.markdown('<div style="height:8px;"></div>', unsafe_allow_html=True)
 
-        dl1, dl2, dl3 = st.columns([1.25, 1.0, 2.75])
-        with dl1:
-            st.download_button(
-                label="📥 Download Farm Report (CSV)",
-                data=df.to_csv(index=False).encode("utf-8"),
-                file_name="TERRAGENESIS_BioHelix_Report.csv",
-                mime="text/csv",
-            )
-        with dl2:
-            if st.button("🗑️ Clear Log", key="btn_clear_hist"):
-                clear_scan_history()
-                st.rerun()
-        with dl3:
-            st.markdown(
-                f'<div style="color:#94a3b8;font-size:13px;padding-top:9px;">Total plants analyzed in session: <b style="color:#4ade80;">{len(scan_history)}</b></div>',
-                unsafe_allow_html=True,
-            )
-    else:
-        st.markdown('<div style="color:#94a3b8;font-size:13px;">No scans recorded yet. Upload a leaf photo or capture from ESP32-CAM above to build your farm report.</div>', unsafe_allow_html=True)
+                cq1, cq2 = st.columns([3.4, 1.1])
+                with cq1:
+                    user_q = st.text_input("Talk to TERRA-BOT", placeholder="Ask sensors, mausam, mandi bhav, or crop care...", label_visibility="collapsed")
+                with cq2:
+                    ask_clicked = st.button("⚡ Ask Bot", key="btn_ask_copilot", type="primary")
 
-    if auto_refresh:
-        time.sleep(1.5)
+                final_q = preset_q or (user_q.strip() if ask_clicked else "")
+                if final_q:
+                    with st.spinner("TERRA-BOT syncing Live Telemetry + Web Search + Local Ollama..."):
+                        ok, resp = ask_local_copilot(final_q, web_mode=selected_web_mode)
+                        if ok:
+                            st.session_state["robot_auto_speak"] = True
+                            st.rerun()
+                        else:
+                            st.error(f"Co-Pilot error: {resp.get('error', 'Failed')}")
+
+                st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
+
+                if copilot_chat:
+                    for item in reversed(copilot_chat[-5:]):
+                        q_esc = html.escape(str(item.get("q", "")))
+                        a_esc = html.escape(str(item.get("a", ""))).replace("\n", "<br>")
+                        eng_esc = html.escape(str(item.get("engine", "")))
+                        ts_esc = html.escape(str(item.get("ts", "")))
+                        srcs = item.get("sources") or []
+                        src_html = (
+                            f'<div class="rm-m" style="color:#ccff00;">🌐 Sources: {html.escape(" | ".join(str(s)[:65] for s in srcs[:2]))}</div>'
+                            if srcs else ""
+                        )
+                        st.markdown(
+                            f'<div class="robo-msg">'
+                            f'<div class="rm-q">🧑‍🌾 You: {q_esc}</div>'
+                            f'<div class="rm-a">🤖 TERRA-BOT: {a_esc}</div>'
+                            f'{src_html}'
+                            f'<div class="rm-m">⚡ {eng_esc} • {ts_esc}</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.markdown(
+                        '<div style="text-align:center;padding:34px 18px;border:1px dashed rgba(255,255,255,0.16);border-radius:14px;color:#8b8f9c;font-size:13px;">'
+                        'Click a quick prompt or ask about live sensors, aaj ka mausam, ya mandi rate — TERRA-BOT will answer and speak live.'
+                        '</div>',
+                        unsafe_allow_html=True,
+                    )
+
+    # =====================================================================
+    # WORKSPACE 05: FIELD LOGS & PRINTABLE FARM HEALTH CERTIFICATE (ONLY THIS PAGE!)
+    # =====================================================================
+    elif cur_ws == "logs":
+        ws_banner("MODULE 05 // AUDIT & EXPORT", "Session Field Logs & Health Certificate", "CSV AUDIT • PRINTABLE HTML/PDF")
+
+        total_scans = len(scan_history)
+        infected_cnt = sum(1 for p in field_pins if p.get("is_diseased"))
+        healthy_cnt = max(0, total_scans - infected_cnt)
+        dist_m = round(float(pose.get("total_dist_cm", 0.0)) / 100.0, 2)
+
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Total Plants Screened", total_scans)
+        k2.metric("Healthy Plants", healthy_cnt)
+        k3.metric("Infected Alerts", infected_cnt)
+        k4.metric("Distance Patrolled", f"{dist_m} m")
+
+        st.markdown('<div style="height:12px;"></div>', unsafe_allow_html=True)
+
+        with st.container(border=True):
+            if scan_history:
+                df = pd.DataFrame(scan_history)
+                st.dataframe(df, use_container_width=True, hide_index=True)
+
+                dl1, dl2, dl3 = st.columns([1.6, 1.3, 1.0])
+                with dl1:
+                    cert_html = fetch_printable_certificate_html()
+                    st.download_button(
+                        label="📄 Download Farm Health Certificate (HTML/PDF)",
+                        data=cert_html.encode("utf-8"),
+                        file_name="TERRAGENESIS_Farm_Health_Certificate.html",
+                        mime="text/html",
+                    )
+                with dl2:
+                    st.download_button(
+                        label="📥 Export Session CSV Log",
+                        data=df.to_csv(index=False).encode("utf-8"),
+                        file_name="TERRAGENESIS_Audit_Log.csv",
+                        mime="text/csv",
+                    )
+                with dl3:
+                    if st.button("🗑️ Clear History", key="btn_clear_hist", type="secondary"):
+                        clear_scan_history()
+                        st.rerun()
+            else:
+                dl_a, dl_b = st.columns([1.6, 2.4])
+                with dl_a:
+                    cert_html = fetch_printable_certificate_html()
+                    st.download_button(
+                        label="📄 Download Telemetry Certificate",
+                        data=cert_html.encode("utf-8"),
+                        file_name="TERRAGENESIS_Farm_Health_Certificate.html",
+                        mime="text/html",
+                    )
+                with dl_b:
+                    st.info("Scan a leaf inside '03 // Leaf Scan & Pathology' to populate the audit table and embed leaf + Grad-CAM images in your certificate.")
+
+    if auto_refresh and not st.session_state.get("cam_live_open", False):
+        time.sleep(0.5)
         st.rerun()
 
 
